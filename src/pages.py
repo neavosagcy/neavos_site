@@ -35,7 +35,8 @@ def shell(route, title, description, content):
     return component(
         "layout", title=escape(title), description=escape(description), nav="".join(links),
         preload='<link rel="preload" href="/assets/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>',
-        content=content, footer=component("footer", closing=closing, reveal=" footer-reveal" if closing else ""),
+        content=content, transition_word=(SOURCE / "components" / "transition-word.svg").read_text(),
+        footer=component("footer", closing=closing, reveal=" footer-reveal" if closing else ""),
     )
 
 
@@ -44,7 +45,9 @@ def demo(product=False):
         f'<li><button type="button" data-step="{index}" aria-label="{escape(name)}">{index + 1:02}</button></li>'
         for index, name in enumerate(DEAL["steps"])
     )
-    return component("deal", steps=steps, mode="data-product-deal" if product else "")
+    hint = ("Выберите сценарий и переключайте шаги. Посмотрите, как переписка меняет карточку в CRM."
+            if product else "Прокрутите сцену или переключите шаг вручную. Посмотрите, как переписка меняет карточку в CRM.")
+    return component("deal", steps=steps, mode="data-product-deal" if product else "data-scroll-deal", hint=hint)
 
 
 def role_rows():
@@ -55,11 +58,13 @@ def role_rows():
             heading = (f'<label><input type="checkbox" name="role" value="{role["id"]}"'
                        f' data-setup="{role["setup"]}" data-monthly="{role["monthly"]}">'
                        f'<span class="role-name">{role["name"]}</span></label>')
-        rows.append(f'<div class="role"><div>{heading}<p class="role-unit">'
-                    f'{rubles(role["setup"])} / {rubles(role["monthly"])} в мес.</p></div>' +
-                    "".join(f'<p><span class="role-mobile-meta meta">{label}</span>{role[key]}</p>'
-                            for label, key in (("Вход", "input"), ("Действие", "action"), ("Итог", "result"))) +
-                    "</div>")
+        details = "".join(
+            f'<div><dt>{label}</dt><dd>{escape(role[key])}</dd></div>'
+            for label, key in (("Вход", "input"), ("Действие", "action"), ("Итог", "result"))
+        )
+        rows.append(f'<div class="role">{heading}<p class="role-unit">'
+                    f'{rubles(role["setup"])} / {rubles(role["monthly"])} в мес.</p>'
+                    f'<details class="role-details"><summary>Подробнее</summary><dl>{details}</dl></details></div>')
     return "".join(rows)
 
 
@@ -76,7 +81,9 @@ def audit_page(values=None, error="", success=False):
         for role in ADDONS
     )
     content = component(
-        "audit", channel_options=options, role_options=roles, task=escape(values.get("task", "")),
+        "audit", channel_options=options, role_options=roles,
+        selected_addons=f" + доп. роли ({len(selected)})" if selected else "",
+        task=escape(values.get("task", "")),
         contact=escape(values.get("contact", "")),
         consent_checked="checked" if values.get("consent") == "yes" else "",
         form_visibility="hidden" if success else "", success_visibility="" if success else "hidden",
@@ -109,7 +116,7 @@ def legal_page(slug):
 
 def static_pages():
     return {
-        "/": shell("/", "neavos — больше продаж из ваших заявок",
+        "/": shell("/", "neavos",
                    "Проектируем систему продаж и внедряем ИИ-отдел. Пройдите учебную сделку и запишитесь на разбор воронки.",
                    component("home", demo=demo())),
         "/sales/": shell("/sales/", "ИИ-отдел продаж — neavos",

@@ -22,6 +22,7 @@ const observe = (page) => {
 const stable = async (page, path = "/") => {
   await page.goto(url + path);
   await page.evaluate(() => document.fonts.ready);
+  await page.locator("[data-page-transition]").waitFor({state:"hidden"});
 };
 const screenshot = (page, name) => page.screenshot({path: `${output}/${name}.png`});
 const visible = async (locator) => { await locator.waitFor({state:"visible", timeout:maxWait}); assert(await locator.isVisible()); };
@@ -32,14 +33,28 @@ const paths = ["/", "/sales/", "/agency/", "/audit/", "/privacy/", "/consent/"];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   observe(page);
-  await stable(page);
+  await page.goto(url);
+  const intro = page.locator('[data-page-transition][data-phase="intro"]');
+  await visible(intro);
+  assert.equal(await intro.locator(".transition-contour use").count(), 6);
+  assert.equal(await intro.locator("radialGradient").count(), 3);
+  assert.notEqual(await intro.locator(".transition-contour use").first().evaluate(node => getComputedStyle(node).animationName), "none");
+  await delay(240);
+  await screenshot(page, "intro-contour");
+  await delay(1110);
+  await screenshot(page, "intro-color");
+  await intro.waitFor({state:"hidden"});
   await visible(page.locator(".word-frame .word-stage.is-drawn canvas"));
   await delay(800);
+  const openingHeader = page.locator(".header");
+  assert.equal(await openingHeader.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(255, 255, 255)");
   const cta = page.getByRole("link", { name: "Разобрать мою воронку" }).first();
-  for (const address of ["https://t.me/neavosagency", "https://t.me/nagornykhcorporation", "https://www.youtube.com/@neavosagcy"]) {
-    assert.equal(await page.locator(`footer a[href="${address}"]`).count(), 1);
-  }
-  assert.equal(await page.locator(".brand img, .nav-audit .icon, footer .footer-email, .word-key, .example-list, .hands-trigger").count(), 0);
+  assert.equal(await page.title(), "neavos");
+  assert.deepEqual(await page.locator('footer nav[aria-label="Соцсети"] a').allTextContents(), ["YouTube", "Telegram"]);
+  assert.equal(await page.locator('footer a[href="https://t.me/nagornykhcorporation"]').count(), 0);
+  assert.equal(await page.locator(".brand img").count(), 0);
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/assets/mark.svg");
+  assert.equal(await page.locator(".nav-audit .icon, footer .footer-email, .word-key, .example-list, .hands-trigger").count(), 0);
   const ctaBox = await cta.boundingBox();
   assert(ctaBox.y + ctaBox.height <= 900);
   await page.keyboard.press("Tab");
@@ -57,7 +72,8 @@ try {
   await screenshot(page, "desktop-pointer");
   await page.mouse.move(2, 2);
   await delay(400);
-  assert.equal(await canvasSignature(page, ".word-frame .word-stage canvas"), resting);
+  assert.notEqual(await canvasSignature(page, ".word-frame .word-stage canvas"), resting);
+  assert(await page.locator(".word-frame").evaluate(node => node.style.getPropertyValue("--light-x")));
   const outline = page.locator(".word-outline");
   const frame = page.locator(".word-frame");
   await frame.focus();
@@ -72,16 +88,31 @@ try {
   assert.notEqual(await outline.evaluate(node => getComputedStyle(node).transform), "matrix(1, 0, 0, 1, 0, 0)");
   await page.mouse.up();
 
-  await page.locator(".demo-section").evaluate(node => node.scrollIntoView());
   const homeDeal = page.locator("[data-deal][data-ready]");
   await visible(homeDeal);
-  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /01 \/ 05/);
-  await page.evaluate(() => scrollBy(0, 390));
-  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /01 \/ 05/);
+  const story = page.locator(".demo-section.is-scroll");
+  await story.waitFor();
+  const goToStep = (index) => story.evaluate((section, index) => {
+    const track = section.querySelector(".demo-track");
+    const pin = section.querySelector(".demo-sticky");
+    const distance = track.offsetHeight - pin.offsetHeight;
+    scrollTo(0, track.getBoundingClientRect().top + scrollY + distance * (index + .5) / 5);
+  }, index);
+  for (const index of [0, 1, 2, 1, 0]) {
+    const step = new RegExp(`0${index + 1} / 05`);
+    await goToStep(index);
+    await page.waitForFunction(source => new RegExp(source).test(document.querySelector("[data-step-label]").textContent), step.source);
+    const fullStage = await story.locator(".demo-sticky").boundingBox();
+    assert(fullStage.y >= -2 && fullStage.y + fullStage.height <= 902);
+    const control = await homeDeal.getByRole("button", {name:"Дальше"}).boundingBox();
+    assert(control.y >= 0 && control.y + control.height <= 900);
+  }
+  assert.equal(await page.locator(".header").getAttribute("data-away"), null);
   await homeDeal.getByRole("button", {name:"Дальше"}).click();
   assert.match(await homeDeal.locator("[data-step-label]").innerText(), /02 \/ 05/);
-  await page.evaluate(() => scrollBy(0, -180));
-  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /02 \/ 05/);
+  const forward = await homeDeal.getByRole("button", {name:"Дальше"}).boundingBox();
+  assert(forward.y + forward.height <= 900);
+  await delay(410);
   await screenshot(page, "desktop-editor");
   await page.locator(".handoff").evaluate(node => node.scrollIntoView());
   await page.locator(".transfer[data-entered]").waitFor();
@@ -89,21 +120,54 @@ try {
   await screenshot(page, "desktop-handoff");
   await page.locator(".process").evaluate(node => node.scrollIntoView());
   await page.locator(".process-list li[data-entered]").first().waitFor();
+  let trackY = 0;
   for (let index = 0; index < 5; index++) {
     await page.locator(".process-list li").nth(index).evaluate(node => node.scrollIntoView({block:"center"}));
     await page.waitForFunction(index => document.querySelectorAll(".process-list li")[index].hasAttribute("data-current"), index);
-    if (index === 2) await screenshot(page, "desktop-process");
+    const travelled = Number(await page.locator(".route-point").getAttribute("cy"));
+    assert(travelled > trackY);
+    trackY = travelled;
+    assert.equal(await page.locator(".process-list li[data-reached]").count(), index + 1);
+    if (index === 2) {
+      await delay(340);
+      assert(await page.locator(".process-list li[data-current] h3").evaluate(node => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === node;
+      }));
+      await screenshot(page, "desktop-process");
+    }
   }
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const closingCta = page.locator("[data-closing-cta]");
+  await homeDeal.locator(".editor-bottom button:enabled").last().evaluate(node => node.focus({ preventScroll: true }));
+  await page.keyboard.press("Tab");
+  assert(await closingCta.evaluate(node => document.activeElement === node));
+  await page.waitForFunction(() => {
+    const link = document.querySelector("[data-closing-cta]");
+    const { x, y, width, height } = link.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === link;
+  });
+  await page.locator(".hands-scene[data-contact]").waitFor();
+  await closingCta.blur();
+  await page.locator(".hands-scene[data-contact]").waitFor({state:"detached"});
   await visible(page.locator(".hands-art.is-drawn canvas"));
   const finalView = await page.locator(".footer-reveal").boundingBox();
   assert(finalView.y >= -2 && finalView.y + finalView.height <= 902);
   assert.equal(await page.getByRole("link", {name:"Наверх"}).count(), 0);
+  const handsBounds = await page.locator(".hands-art").boundingBox();
+  assert(Math.abs(handsBounds.width - 1440) < 1);
   const handsRest = await canvasSignature(page, ".hands-art canvas");
   await delay(580);
   assert.notEqual(await canvasSignature(page, ".hands-art canvas"), handsRest);
   await screenshot(page, "desktop-finale");
-  await page.locator("footer").screenshot({path: `${output}/desktop-footer-full.png`});
+  await screenshot(page, "desktop-footer-full");
+  await closingCta.hover();
+  await page.locator(".hands-scene[data-contact]").waitFor();
+  assert(await page.locator(".hands-art canvas").evaluate(canvas => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext("2d").getImageData(width * .46, height * .37, width * .09, height * .15).data;
+    return pixels.some((channel, index) => index % 4 === 1 && channel > 110 && channel > pixels[index - 1] + 25 && pixels[index + 2] > 45);
+  }));
+  await screenshot(page, "desktop-hands-contact");
   const footerMark = page.locator(".footer-mark");
   await footerMark.scrollIntoViewIfNeeded();
   await visible(footerMark.locator(".is-drawn canvas"));
@@ -112,7 +176,16 @@ try {
   await page.mouse.move(footerBox.x + footerBox.width * .65, footerBox.y + footerBox.height * .52);
   await delay(175);
   assert.notEqual(await canvasSignature(page, ".footer-mark canvas"), footerRest);
+  await screenshot(page, "desktop-footer-glow");
+  const lit = await canvasSignature(page, ".footer-mark canvas");
+  await delay(260);
+  assert.notEqual(await canvasSignature(page, ".footer-mark canvas"), lit);
+  await page.waitForFunction(rest => document.querySelector(".footer-mark canvas").toDataURL() === rest, footerRest);
+  await delay(270);
+  assert.equal(await canvasSignature(page, ".footer-mark canvas"), footerRest);
+  await page.mouse.move(8, 8);
 
+  await page.evaluate(() => scrollTo(0,0));
   const navigation = [
     [".desktop-nav a[href='/sales/']", "/sales/", "slide"],
     [".desktop-nav a[href='/agency/']", "/agency/", "focus"],
@@ -121,6 +194,7 @@ try {
     [".desktop-nav a[href='/sales/']", "/sales/", "slide"],
   ];
   for (const [selector, destination, variant] of navigation) {
+    await page.evaluate(() => scrollTo(0,0));
     await page.locator(selector).click();
     await page.waitForURL(url + destination);
     const overlay = page.locator(`[data-variant="${variant}"][data-phase="arrive"]`);
@@ -129,7 +203,7 @@ try {
       await overlay.evaluate(node => {
         for (const animation of node.getAnimations({subtree: true})) {
           animation.pause();
-          animation.currentTime = 108;
+          animation.currentTime = 315;
         }
       });
       await screenshot(page, "desktop-transition");
@@ -146,6 +220,17 @@ try {
       await screenshot(page, "desktop-agency");
     }
   }
+  const activation = await closingCta.evaluate(node => {
+    const original = getComputedStyle(node).color;
+    node.click();
+    return { original, pressed: node.hasAttribute("data-pressed") };
+  });
+  assert(activation.pressed);
+  assert.notEqual(activation.original, "rgb(255, 243, 220)");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-closing-cta]")).color === "rgb(255, 243, 220)");
+  await page.waitForURL(url + "/audit/");
+  await page.locator("[data-page-transition]").waitFor({state:"hidden"});
+
   await page.locator("footer a[href='/privacy/']").click();
   await page.waitForURL(url + "/privacy/");
   assert(await page.locator("[data-page-transition]").isHidden());
@@ -266,6 +351,20 @@ try {
   const mobile = await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   observe(mobile);
   await stable(mobile);
+  await mobile.locator(".demo-section.is-scroll").waitFor();
+  await mobile.locator(".demo-track").evaluate(track => {
+    const pin = track.querySelector(".demo-sticky");
+    scrollTo(0, track.getBoundingClientRect().top + scrollY + (track.offsetHeight - pin.offsetHeight) * .52);
+  });
+  await mobile.waitForFunction(() => document.querySelector("[data-step-label]").textContent.includes("03 / 05"));
+  const mobileControls = await mobile.getByRole("button", {name:"Дальше"}).boundingBox();
+  assert(mobileControls.y >= 0 && mobileControls.y + mobileControls.height <= 844);
+  await delay(410);
+  await screenshot(mobile, "mobile-scroll-editor");
+  await mobile.locator(".process-list li").nth(1).evaluate(node => node.scrollIntoView({block:"center"}));
+  await mobile.locator(".process-list li").nth(1).and(mobile.locator("[data-current]")).waitFor();
+  await screenshot(mobile, "mobile-process");
+  await mobile.evaluate(() => scrollTo(0,0));
   await visible(mobile.locator(".word-frame .word-stage.is-drawn canvas"));
   await delay(800);
   await screenshot(mobile, "mobile");
@@ -290,6 +389,8 @@ try {
   await mobile.locator("[data-calc=leads]").tap();
   assert.notEqual(await mobile.locator("[data-calc=leads]").inputValue(), "200");
   await mobile.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await visible(mobile.locator(".hands-art.is-drawn canvas"));
+  await delay(330);
   await screenshot(mobile, "mobile-finale");
 
   const reduced = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:"reduce"});

@@ -7,6 +7,11 @@ export function initAudit(form) {
   const alert = form.querySelector("[data-form-error]");
   const progress = form.querySelector("[data-form-progress]");
   const success = document.querySelector("[data-form-success]");
+  const rolePicker = form.querySelector(".audit-role-picker");
+  rolePicker.addEventListener("change", () => {
+    const count = rolePicker.querySelectorAll("input:checked").length;
+    rolePicker.querySelector("[data-audit-roles]").textContent = count ? `База + доп. роли (${count})` : "База";
+  });
   let pending = false;
   let previous = "";
   let requestId = "";
@@ -17,7 +22,7 @@ export function initAudit(form) {
       telegram: ["Имя пользователя Telegram", "@username", "Укажите имя пользователя, по которому вас можно найти."],
       vk: ["Профиль ВКонтакте", "vk.com/id123456", "Укажите ссылку или короткий адрес профиля, на который можно ответить."],
     };
-    const [title, placeholder, description] = options[channel.value] || ["Ваш контакт", "Email, @имя или профиль ВКонтакте", "Укажите контакт для выбранного канала."];
+    const [title, placeholder, description] = options[channel.value] || ["Ваш контакт", "Email, @имя или профиль ВКонтакте", "Контакт для ответа."];
     const email = channel.value === "email";
     contact.type = email ? "email" : "text";
     contact.inputMode = email ? "email" : "text";

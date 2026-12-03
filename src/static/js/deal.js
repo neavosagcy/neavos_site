@@ -2,6 +2,7 @@ import { dealConnector } from "./scenes.js";
 
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const routeNames = { standard: "Типовая заявка", complex: "Сложная заявка" };
+const scrollDeal = matchMedia("(min-height: 650px) and (prefers-reduced-motion: no-preference)");
 const stepNumber = (index) => String(index + 1).padStart(2, "0");
 
 function makeHistory(list, steps) {
@@ -28,6 +29,14 @@ export async function initDeal(section) {
   const event = panel.querySelector("[data-event]");
   const field = panel.querySelector("[data-field]");
   const scrollPanels = panel.querySelectorAll(".chat-panel, .crm-panel");
+  const chat = panel.querySelector(".chat-panel");
+  chat.addEventListener("wheel", (event) => {
+    if (!event.cancelable || event.ctrlKey || event.shiftKey || !event.deltaY ||
+        chat.scrollHeight <= chat.clientHeight) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
+    window.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
+  }, { passive: false });
   const detail = panel.querySelector("[data-detail]");
   const prev = panel.querySelector("[data-prev]");
   const next = panel.querySelector("[data-next]");
@@ -38,6 +47,19 @@ export async function initDeal(section) {
   let index = 0;
   let previousState = "";
   let transitions = [];
+  const track = section.querySelector(".demo-track");
+  const story = section.querySelector(".demo-sticky");
+  let queued = false;
+  function scrollGeometry() {
+    return { top: track.getBoundingClientRect().top + scrollY, distance: track.offsetHeight - story.offsetHeight };
+  }
+  function alignManualStep() {
+    if (!section.classList.contains("is-scroll")) return;
+    const { top, distance } = scrollGeometry();
+    if (scrollY >= top - 1 && scrollY <= top + distance + 1) {
+      window.scrollTo({ top: top + distance * (index + .5) / steps.length, behavior: "instant" });
+    }
+  }
   const buyerCard = panel.querySelector("[data-buyer]");
   const agentCard = panel.querySelector(".message.agent");
 
@@ -96,10 +118,12 @@ export async function initDeal(section) {
     branch = button.dataset.branch;
     index = 0;
     render(true);
+    alignManualStep();
   }));
   function jump(target) {
     index = Math.max(0, Math.min(steps.length - 1, target));
     render(true);
+    alignManualStep();
   }
   prev.addEventListener("click", () => {
     jump(index - 1);
@@ -120,4 +144,29 @@ export async function initDeal(section) {
   panel.querySelectorAll("[data-interactive]").forEach((element) => { element.hidden = false; });
   render();
 
+  if (!section.hasAttribute("data-scroll-deal")) return;
+  function followScroll() {
+    queued = false;
+    if (!section.classList.contains("is-scroll") || history.open) return;
+    const { top, distance } = scrollGeometry();
+    if (distance <= 0 || scrollY < top - 1 || scrollY > top + distance + 1) return;
+    const step = Math.max(0, Math.min(steps.length - 1, Math.floor((scrollY - top) / distance * steps.length)));
+    if (step === index) return;
+    index = step;
+    render();
+  }
+
+  function queue() {
+    if (queued || !scrollDeal.matches) return;
+    queued = true;
+    requestAnimationFrame(followScroll);
+  }
+  function setMode() {
+    section.classList.toggle("is-scroll", scrollDeal.matches);
+    queue();
+  }
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+  scrollDeal.addEventListener("change", setMode);
+  setMode();
 }

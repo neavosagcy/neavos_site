@@ -17,23 +17,36 @@ function fit(canvas, width, height) {
 }
 
 function frames(stage, draw) {
+  const curtain = stage.closest(".footer-reveal") && document.querySelector("main");
   let visible = false;
+  let exposed = !curtain;
   let frame = 0;
   function refresh() {
-    if (!frame && visible && !document.hidden) frame = requestAnimationFrame(paint);
+    if (!frame && visible && exposed && !document.hidden) frame = requestAnimationFrame(paint);
   }
   function paint(time) {
     frame = 0;
-    if (visible && !document.hidden && draw(time)) refresh();
+    if (visible && exposed && !document.hidden && draw(time)) refresh();
+  }
+  function checkExposure() {
+    if (!curtain) return;
+    exposed = stage.getBoundingClientRect().bottom > curtain.getBoundingClientRect().bottom;
+    if (exposed) refresh();
   }
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (visible) refresh();
-    else {
+    if (visible) {
+      checkExposure();
+      refresh();
+    } else {
       cancelAnimationFrame(frame);
       frame = 0;
     }
   }).observe(stage);
+  if (curtain) {
+    addEventListener("scroll", checkExposure, { passive: true });
+    addEventListener("resize", checkExposure);
+  }
   document.addEventListener("visibilitychange", refresh);
   motion.addEventListener("change", refresh);
   return refresh;
@@ -74,7 +87,7 @@ function wordLayer(word, width, height, scale, fill, outline) {
   // Extract the silhouette from filled glyphs so overlapping strokes leave no inner seams.
   const source = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const contour = new ImageData(new Uint8ClampedArray(source.data), source.width, source.height);
-  const radius = Math.max(1, Math.round(size * .008 * scale));
+  const radius = Math.max(1, Math.round(size * .010 * scale));
   const stride = source.width * 4;
   for (let row = radius; row < source.height - radius; row++) {
     for (let col = radius; col < source.width - radius; col++) {
@@ -142,6 +155,35 @@ function dragGlyphs(ctx, mask, point, pull, strength, scale, colors) {
 
 const limit = (value, max) => Math.max(-max, Math.min(max, value));
 
+const glowColors = [
+  ["#fff0ad", "#ff9149", "#d3592e45"],
+  ["#ecffb8", "#a9e85e", "#559a4848"],
+  ["#ffdc96", "#dcaa68", "#e9874038"],
+];
+
+const glowLifetime = 1750;
+
+function paintWordGlow(ctx, trails, now, scale) {
+  for (const { x, y, dx, dy, size, born, tone } of trails) {
+    const age = (now - born) / glowLifetime;
+    const spread = size * (.37 + age * 1.14);
+    const [core, tint, edge] = glowColors[tone];
+    ctx.save();
+    ctx.translate((x + dx * age) * scale, (y + dy * age) * scale);
+    ctx.rotate(Math.atan2(dy, Math.abs(dx) + 32) + .13 * Math.sin(age * Math.PI));
+    ctx.scale(spread * scale, spread * (.44 + .24 * age) * scale);
+    ctx.globalAlpha = Math.sin(Math.PI * age ** .65) ** 1.5 * .52;
+    const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    light.addColorStop(0, core);
+    light.addColorStop(.28, tint);
+    light.addColorStop(.67, edge);
+    light.addColorStop(1, "transparent");
+    ctx.fillStyle = light;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+}
+
 export async function wordScene(frame) {
   const stage = frame.querySelector(".word-stage");
   const canvas = stage.querySelector("canvas");
@@ -155,18 +197,21 @@ export async function wordScene(frame) {
   const colors = [[255, 117, 31], [210, 249, 112], [137, 204, 74], [64, 146, 72]];
   const tint = footer ? document.createElement("canvas") : null;
   const tintCtx = tint && surface(tint);
+  if (footer && !tintCtx) return;
   let width, height, scale, layer;
   let target = null, position = null, previousPoint = null;
   let strength = 0, previousTime = 0, until = 0, grabbed = null;
+  let trails = [], lastGlow = null, pulseTone = 0;
+  let heroLit = false;
   const force = { x: 0, y: 0 };
   const drag = { x: 0, y: 0 };
   const request = frames(stage, (now) => {
     if (!layer) return false;
     const reduced = motion.matches;
     const dt = Math.min(40, now - (previousTime || now - 16));
-    if (footer && target?.mouse && strength === 1 && now - previousTime < 38) return true;
+    if (footer && now - previousTime < 30) return true;
     previousTime = now;
-    const active = !reduced && target && (target.mouse || grabbed || now < until);
+    const active = !reduced && target && (heroLit || target.mouse || grabbed || now < until);
     strength += ((active ? 1 : 0) - strength) * (1 - Math.exp(-dt / 59));
     if (reduced || (!active && strength < .012)) strength = 0;
     if (active && strength > .99) strength = 1;
@@ -178,32 +223,25 @@ export async function wordScene(frame) {
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(layer.canvas, 0, 0);
-    if (position && strength && footer) {
-      const cursor = position.x / width;
-      const sweep = cursor * canvas.width + Math.sin(now / 1450) * canvas.width * .1;
-      const spread = canvas.width * .5;
-      const gradient = tintCtx.createLinearGradient(sweep - spread, canvas.height * .2, sweep + spread, canvas.height);
-      gradient.addColorStop(0, "#db5222");
-      gradient.addColorStop(.33, "#ff8e47");
-      gradient.addColorStop(.68, "#e6e783");
-      gradient.addColorStop(1, "#87c64e");
-      tintCtx.clearRect(0, 0, tint.width, tint.height);
-      tintCtx.drawImage(layer.fillMask, 0, 0);
-      tintCtx.globalCompositeOperation = "source-in";
-      tintCtx.fillStyle = gradient;
-      tintCtx.fillRect(0, 0, tint.width, tint.height);
-      tintCtx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = strength;
-      ctx.drawImage(tint, 0, 0);
-      ctx.globalAlpha = 1;
+    if (footer) {
+      trails = reduced ? [] : trails.filter(({ born }) => now - born < glowLifetime);
+      if (trails.length) {
+        tintCtx.clearRect(0, 0, tint.width, tint.height);
+        paintWordGlow(tintCtx, trails, now, scale);
+        tintCtx.globalCompositeOperation = "destination-in";
+        tintCtx.drawImage(layer.fillMask, 0, 0);
+        tintCtx.globalCompositeOperation = "source-over";
+        ctx.drawImage(tint, 0, 0);
+      }
     } else if (position && strength) {
       dragGlyphs(ctx, layer.pixels, position, drag, strength, scale, colors);
     }
     stage.classList.add("is-drawn");
     const settling = Math.abs(drag.x - force.x) + Math.abs(drag.y - force.y) +
       (position && target ? Math.hypot(position.x - target.x, position.y - target.y) : 0);
+    if (footer) return trails.length > 0;
     return Boolean(!reduced && (active
-      ? footer || strength < 1 || settling > .12 || (!target.mouse && !grabbed)
+      ? strength < 1 || settling > .12 || (!heroLit && !target.mouse && !grabbed)
       : strength > 0));
   });
 
@@ -212,18 +250,33 @@ export async function wordScene(frame) {
     if (width < 2 || height < 2) return;
     scale = fit(canvas, width, height);
     if (tint) { tint.width = canvas.width; tint.height = canvas.height; }
-    layer = wordLayer(word, width, height, scale, footer ? "#d4cbb6" : orange, footer);
+    layer = wordLayer(word, width, height, scale, footer ? "#e4e4e4" : orange, footer);
     request();
   }).observe(stage);
 
   function move(x, y, mouse) {
     target = { x, y, mouse };
     if (!footer) {
+      heroLit ||= mouse;
       frame.style.setProperty("--light-x", `${x}px`);
       frame.style.setProperty("--light-y", `${y}px`);
     }
     position ||= { x, y };
     const previous = previousPoint || target;
+    if (footer && width) {
+      const now = performance.now();
+      const distance = lastGlow ? Math.hypot(x - lastGlow.x, y - lastGlow.y) : Infinity;
+      if (!lastGlow || (distance > Math.max(15, width * .022) && now - lastGlow.born > 54)) {
+        const direction = Math.sign(x - previous.x) || 1;
+        lastGlow = {
+          x, y, born: now, tone: pulseTone++ % glowColors.length,
+          size: Math.max(46, Math.min(width * .18, 188)),
+          dx: direction * width * .09,
+          dy: limit((y - previous.y) - 7, 27),
+        };
+        trails.push(lastGlow);
+      }
+    }
     force.x = limit((x - previous.x) * 3.2 + 19, 62);
     force.y = limit((y - previous.y) * 2.4 + (y > height / 2 ? 14 : -14), 44);
     previousPoint = target;
@@ -260,8 +313,7 @@ export async function wordScene(frame) {
     if (leave && target) {
       target.mouse = false;
       previousPoint = null;
-      frame.style.removeProperty("--light-x");
-      frame.style.removeProperty("--light-y");
+      lastGlow = null;
     }
     shiftOutline(0, 0);
     request();
@@ -270,8 +322,15 @@ export async function wordScene(frame) {
   frame.addEventListener("pointerleave", () => release(true));
   frame.addEventListener("pointercancel", () => release(true));
 
+  function clearHeroLight() {
+    heroLit = false;
+    frame.style.removeProperty("--light-x");
+    frame.style.removeProperty("--light-y");
+  }
+
   function reflectMotion() {
     if (motion.matches) {
+      clearHeroLight();
       frame.removeAttribute("tabindex");
       frame.removeAttribute("aria-label");
       release(true);
@@ -286,6 +345,7 @@ export async function wordScene(frame) {
     if (motion.matches) return;
     if (event.key === "Escape") {
       until = 0;
+      clearHeroLight();
       release(true);
       return;
     }
@@ -304,96 +364,196 @@ export async function wordScene(frame) {
   });
 }
 
-const symbolTones = [".,:;", "-~_+", "/\\!|()[]{}", "xXoO*+=v", "#%&@MWN"];
+const handWidth = 500;
+const handHeight = 329;
+const glyphSize = 6.05;
+const glyphStep = glyphSize * .6;
+const lineStep = 7.65;
 
-function handArtwork(rows, phase) {
-  return rows.map((row, y) => Array.from(row, (char, x) => {
-    if (phase === 0 || char === " " || (x * 7 + y * 3 + phase * 7) % 19 > 4) return char;
-    const tone = symbolTones.find((symbols) => symbols.includes(char));
-    return tone ? tone[(x * 13 + y * 5 + phase * 3) % tone.length] : char;
-  }).join(""));
+function handTip(rows, side) {
+  const edges = rows.flatMap((row, y) => row.trim()
+    ? [{ x: side ? row.search(/\S/) : row.trimEnd().length - 1, y }]
+    : []);
+  const column = (side ? Math.min : Math.max)(...edges.map(({ x }) => x));
+  const tipRows = edges.filter(({ x }) => x === column);
+  const center = tipRows.reduce((sum, { y }) => sum + y, 0) / tipRows.length;
+  return { x: (column + (side ? .18 : .82)) * glyphStep, y: 2 + (center + .53) * lineStep };
 }
 
-function handLayer(left, right, width, height, scale, phase) {
+const cuffColumns = 26;
+const cuffWidth = cuffColumns * glyphStep;
+
+function extendCuff(row, right, columns) {
+  const pattern = right ? row.slice(-8) : row.slice(0, 8);
+  const cuff = pattern ? pattern.repeat(Math.ceil(cuffColumns / pattern.length)).slice(0, cuffColumns) : "";
+  if (right) return row.length === columns ? row + cuff : row;
+  return (/^\S/.test(row) ? cuff : " ".repeat(cuffColumns)) + row;
+}
+
+const handPhases = 8;
+const nearbyGlyph = new Map(
+  [".,:", "-~=", "^+*", "il!|", "uvxn", "ouce", "mwvk", "#%&@"].flatMap((group) =>
+    Array.from(group, (glyph, index) => [glyph, group[(index + 1) % group.length]])),
+);
+
+function shiftHandGlyphs(row, y, phase) {
+  if (phase < 0) return row;
+  return Array.from(row, (glyph, x) => {
+    const cell = (x * 29 + y * 17) % 31;
+    const wave = Math.floor(x / 14 + (y % 7) / 4) + cell % 3;
+    return cell < 9 && (phase + wave) % handPhases < 3 ? nearbyGlyph.get(glyph) || glyph : glyph;
+  }).join("");
+}
+
+function handLayer(hand, scaleX, scaleY, phase) {
   const canvas = document.createElement("canvas");
   const ctx = surface(canvas);
   if (!ctx) return null;
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const designWidth = 1000;
-  const designHeight = 329;
-  const size = 7.6;
-  ctx.scale(scale * width / designWidth, scale * height / designHeight);
-  ctx.font = `400 ${size}px JetBrains, monospace`;
+  canvas.width = Math.ceil((handWidth + cuffWidth) * scaleX);
+  canvas.height = Math.ceil(handHeight * scaleY);
+  ctx.scale(scaleX, scaleY);
+  ctx.font = `400 ${glyphSize}px JetBrains, monospace`;
   ctx.textBaseline = "top";
-  const drawings = [
-    { rows: left, x: 0, light: ["#6f3a2a", "#ffe4be", "#d48753", "#bd603b"] },
-    { rows: right, x: 505, light: ["#5d5948", "#fff5d5", "#c5b697", "#987457"] },
-  ];
-  for (const drawing of drawings) {
-    const glyphs = handArtwork(drawing.rows, phase);
-    const paint = (xOffset, yOffset) => glyphs.forEach((row, index) => {
-      ctx.fillText(row, drawing.x + xOffset, 2 + size * 1.30 * index + yOffset);
-    });
-    ctx.fillStyle = "#110e0c";
-    paint(2.5, 3.8);
-    ctx.fillStyle = drawing.light[0];
-    paint(1.6, 2.4);
-    const light = ctx.createLinearGradient(drawing.x + 82, 8, drawing.x + 370, designHeight * .94);
-    light.addColorStop(0, drawing.light[0]);
-    light.addColorStop(.22, drawing.light[2]);
-    light.addColorStop(.41, drawing.light[1]);
-    light.addColorStop(.57, drawing.light[3]);
-    light.addColorStop(.71, drawing.light[1]);
-    light.addColorStop(.86, drawing.light[2]);
-    light.addColorStop(1, drawing.light[0]);
-    ctx.fillStyle = light;
-    paint(0, 0);
-  }
+  const light = ctx.createLinearGradient(36, 0, hand.right ? 245 : 330, handHeight * .74);
+  light.addColorStop(0, "#f5a46f");
+  light.addColorStop(.22, "#d37740");
+  light.addColorStop(.39, "#ffd3a6");
+  light.addColorStop(.54, "#ffa36e");
+  light.addColorStop(.72, "#cb693c");
+  light.addColorStop(.89, "#f8a574");
+  light.addColorStop(1, "#d07749");
+  ctx.fillStyle = light;
+  hand.rows.forEach((row, index) => ctx.fillText(shiftHandGlyphs(row, index, phase), 0, 2 + lineStep * index));
   return canvas;
 }
 
 export async function handsScene(scene) {
   const art = scene.querySelector(".hands-art");
+  const cta = scene.closest(".closing").querySelector("[data-closing-cta]");
   const canvas = art.querySelector("canvas");
   const ctx = surface(canvas);
   if (!ctx) return;
   await document.fonts.load("400 12px JetBrains");
-  const left = scene.querySelector("[data-left-hand]").textContent.split("\n");
-  const right = scene.querySelector("[data-right-hand]").textContent.split("\n");
-  let width, height, scale, layers, lastPaint = 0;
+  const hands = ["left", "right"].map((name, side) => {
+    const rows = scene.querySelector(`[data-${name}-hand]`).textContent.split("\n");
+    const columns = Math.max(...rows.map((row) => row.trimEnd().length));
+    // Keep extra wrist artwork outside the viewport so it slides in during contact.
+    const left = side ? 2 * handWidth - columns * glyphStep : -cuffWidth;
+    const tip = handTip(rows, side);
+    return {
+      left, right: Boolean(side), tip: { x: left + (side ? 0 : cuffWidth) + tip.x, y: tip.y },
+      rows: rows.map((row) => extendCuff(row.trimEnd(), side, columns)),
+    };
+  });
+  const meet = {
+    x: (hands[0].tip.x + hands[1].tip.x) / 2,
+    y: (hands[0].tip.y + hands[1].tip.y) / 2,
+  };
+  let width, height, scale, lastPaint = 0;
+  let scaleX, scaleY, texturePhase;
+  const verticalInset = 12;
+  let hover = false, focus = false, contact = 0;
   const request = frames(art, (time) => {
-    if (!layers) return false;
-    if (!motion.matches && time - lastPaint < 34 && art.classList.contains("is-drawn")) return true;
+    if (!scale) return false;
+    const reduced = motion.matches;
+    const elapsed = time - lastPaint;
+    if (!reduced && elapsed < 32 && art.classList.contains("is-drawn")) return true;
     lastPaint = time;
+    const target = !reduced && (hover || focus) ? 1 : 0;
+    contact = reduced ? 0 : contact + (target - contact) * (1 - Math.exp(-Math.min(85, elapsed) / 145));
+    if (Math.abs(contact - target) < .008) contact = target;
+    const cycle = time / 880;
+    const phase = reduced ? -1 : Math.floor(cycle) % handPhases;
+    const nextPhase = (phase + 1) % handPhases;
+    if (texturePhase !== phase) {
+      for (const hand of hands) {
+        hand.layer = texturePhase >= 0 && phase >= 0 && (texturePhase + 1) % handPhases === phase
+          ? hand.nextLayer
+          : handLayer(hand, scaleX * scale, scaleY * scale, phase);
+        hand.nextLayer = reduced ? null : handLayer(hand, scaleX * scale, scaleY * scale, nextPhase);
+      }
+      texturePhase = phase;
+    }
+    const progress = cycle % 1;
+    const blend = reduced ? 0 : progress * progress * (3 - 2 * progress);
+    scene.toggleAttribute("data-contact", contact > .96);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const beat = motion.matches ? 0 : time / 245;
-    const current = Math.floor(beat) % layers.length;
-    ctx.drawImage(layers[current], 0, 0, width, height);
-    if (!motion.matches) {
-      ctx.globalAlpha = Math.min(1, (beat % 1) * 2.4);
-      ctx.drawImage(layers[(current + 1) % layers.length], 0, 0, width, height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const { tip, left, layer, nextLayer } of hands) {
+      const px = (left + (meet.x - tip.x) * contact) * scaleX;
+      const idle = reduced ? 0 : Math.sin(time / 1550 + (left < 0 ? 0 : 1.2)) * 3 * (1 - contact);
+      const py = (verticalInset + (meet.y - tip.y) * contact + idle) * scaleY;
+      const x = Math.round(px * scale);
+      const y = Math.round(py * scale);
+      if (layer) {
+        ctx.globalAlpha = 1 - blend;
+        ctx.drawImage(layer, x, y);
+      }
+      if (nextLayer && blend > 0) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = blend;
+        ctx.drawImage(nextLayer, x, y);
+        ctx.globalCompositeOperation = "source-over";
+      }
       ctx.globalAlpha = 1;
-      const center = ((time / 7100) % 1) * width * 1.4 - width * .22;
-      const wash = ctx.createLinearGradient(center - width * .14, 0, center + width * .14, height * .32);
+    }
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    if (!reduced) {
+      const center = width * (.5 + .56 * Math.sin(time / 3250));
+      const wash = ctx.createLinearGradient(center - width * .16, 0, center + width * .16, height * .38);
       wash.addColorStop(0, "transparent");
-      wash.addColorStop(.45, "rgba(255,244,198,.34)");
-      wash.addColorStop(.62, "rgba(255,170,102,.20)");
+      wash.addColorStop(.37, "#f6924c18");
+      wash.addColorStop(.53, "#ffd9ad51");
+      wash.addColorStop(.69, "#ffc07a12");
       wash.addColorStop(1, "transparent");
       ctx.globalCompositeOperation = "source-atop";
       ctx.fillStyle = wash;
       ctx.fillRect(0, 0, width, height);
+      if (contact > .78) {
+        const x = meet.x * scaleX;
+        const y = (verticalInset + meet.y) * scaleY;
+        const radius = Math.max(12, 49 * Math.min(scaleX, scaleY));
+        const spark = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        spark.addColorStop(0, "#edffca");
+        spark.addColorStop(.31, "#b8ee75");
+        spark.addColorStop(.66, "#8bdc655c");
+        spark.addColorStop(1, "transparent");
+        const glow = Math.min(1, (contact - .78) / .20);
+        ctx.globalAlpha = glow * glow * (3 - 2 * glow) * (.90 + .10 * Math.sin(time / 570));
+        ctx.fillStyle = spark;
+        ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+
+        const reach = radius * 1.85;
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, reach);
+        halo.addColorStop(0, "#b8fa6e50");
+        halo.addColorStop(.23, "#95e34e3b");
+        halo.addColorStop(.57, "#4eac4d16");
+        halo.addColorStop(1, "transparent");
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = halo;
+        ctx.fillRect(x - reach, y - reach, 2 * reach, 2 * reach);
+        ctx.globalAlpha = 1;
+      }
       ctx.globalCompositeOperation = "source-over";
     }
     art.classList.add("is-drawn");
-    return !motion.matches;
+    return !reduced;
   });
+  cta.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" || event.pointerType === "pen") hover = true;
+    request();
+  });
+  cta.addEventListener("pointerleave", () => { hover = false; request(); });
+  cta.addEventListener("focus", () => { focus = cta.matches(":focus-visible"); request(); });
+  cta.addEventListener("blur", () => { focus = false; request(); });
   new ResizeObserver(() => {
     ({ width, height } = art.getBoundingClientRect());
     if (width < 2 || height < 2) return;
     scale = fit(canvas, width, height);
-    layers = Array.from({length: 4}, (_, phase) => handLayer(left, right, width, height, scale, phase));
+    scaleX = width / (2 * handWidth);
+    scaleY = height / (handHeight + 2 * verticalInset);
+    texturePhase = undefined;
     request();
   }).observe(art);
 }

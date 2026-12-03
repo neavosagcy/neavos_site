@@ -3,7 +3,7 @@
   <div class="audit-grid">
     <div class="audit-intro">
       <h1 id="audit-title">Разобрать<br> мою воронку</h1>
-      <p>Оставьте заявку, чтобы согласовать созвон, или напишите основателю напрямую в Telegram.</p>
+      <p>Оставьте заявку на созвон или напишите основателю в Telegram.</p>
       <div class="audit-direct">
         <a class="button audit-telegram" href="https://t.me/nagornykhcorporation">Написать основателю</a>
       </div>
@@ -11,19 +11,21 @@
     <div class="audit-panel">
       <form class="audit-form" action="/api/audit" method="post" data-audit $form_visibility>
         <label for="task">Что происходит с заявками?</label>
-        <p class="field-help" id="task-help">Опишите один недавний случай без имён, телефонов и переписки ваших клиентов.</p>
-        <textarea id="task" name="task" required minlength="10" maxlength="4000" rows="4" aria-describedby="task-help" placeholder="Например, покупатели перестают отвечать после расчёта">$task</textarea>
+        <p class="field-help" id="task-help">Опишите случай без личных данных и переписки клиентов.</p>
+        <textarea id="task" name="task" required minlength="10" maxlength="4000" rows="3" aria-describedby="task-help" placeholder="Например, покупатели перестают отвечать после расчёта">$task</textarea>
         <div class="form-pair">
           <div><label for="channel">Канал ответа</label><select id="channel" name="channel" required>$channel_options</select></div>
-          <div><label for="contact" data-contact-label>Ваш контакт</label><input id="contact" name="contact" value="$contact" required maxlength="254" aria-describedby="contact-help" placeholder="Email, @имя или профиль ВКонтакте"><p id="contact-help" class="field-help" data-contact-help>Укажите контакт для выбранного канала.</p></div>
+          <div><label for="contact" data-contact-label>Ваш контакт</label><input id="contact" name="contact" value="$contact" required maxlength="254" aria-describedby="contact-help" placeholder="Email, @имя или профиль ВКонтакте"><p id="contact-help" class="field-help" data-contact-help>Контакт для ответа.</p></div>
         </div>
         <fieldset class="audit-roles">
           <legend>Выбранный состав</legend>
-          <p>База входит в состав ИИ-отдела.</p>
-          <div class="audit-options">$role_options</div>
+          <details class="audit-role-picker">
+            <summary data-audit-roles>База$selected_addons</summary>
+            <div class="audit-options">$role_options</div>
+          </details>
         </fieldset>
         <div class="permission">
-          <label><input type="checkbox" name="consent" value="yes" required $consent_checked> <span>Даю согласие на обработку персональных данных для ответа на заявку</span></label>
+          <label><input type="checkbox" name="consent" value="yes" required $consent_checked> <span>Согласен на обработку персональных данных для ответа на заявку</span></label>
           <p><a href="/consent/">Текст согласия</a><a href="/privacy/">Политика обработки данных</a></p>
         </div>
         <button class="button primary" type="submit">Отправить заявку <span class="icon diagonal" aria-hidden="true"></span></button>
