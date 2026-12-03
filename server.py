@@ -109,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             target = DIST / route.strip("/") / "index.html"
         elif route.startswith("/assets/"):
             target = (DIST / route.lstrip("/")).resolve()
-            if not target.is_relative_to(DIST / "assets"):
+            if target != (DIST / "assets").resolve() and (DIST / "assets").resolve() not in target.parents:
                 self.send_error(404)
                 return
         else:

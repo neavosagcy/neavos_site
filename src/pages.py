@@ -96,11 +96,11 @@ def audit_page(values=None, error="", success=False):
 def legal_page(slug):
     raw = (SOURCE / "legal" / f"{slug}.md").read_text()
     title, body = raw.split("\n", 1)
-    title = title.removeprefix("# ")
+    title = title[2:] if title.startswith("# ") else title
     blocks = []
     for block in re.split(r"\n\s*\n", body.strip()):
         if block.startswith("## "):
-            blocks.append(f"<h2>{escape(block.removeprefix('## '))}</h2>")
+            blocks.append(f"<h2>{escape(block[3:] if block.startswith('## ') else block)}</h2>")
         elif block.startswith("|"):
             cells = [[escape(value.strip()) for value in line.strip("|").split("|")] for line in block.splitlines()]
             heading = "<thead><tr>" + "".join(f'<th scope="col">{value}</th>' for value in cells[0]) + "</tr></thead>"
