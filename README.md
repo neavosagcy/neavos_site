@@ -147,6 +147,7 @@ CHROME_BIN=/usr/bin/google-chrome node tests/browser.mjs
 ```bash
 cd ~/apps/neavos-web
 git pull --ff-only origin main
+npm ci
 python3 build.py
 cd ПУТЬ_К_КАТАЛОГУ_САЙТА
 touch .restart-app
