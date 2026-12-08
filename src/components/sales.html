@@ -4,7 +4,7 @@
     <div>
       <h1 id="product-title">ИИ-отдел<br> продаж</h1>
       <p>ИИ-отдел отвечает на входящие, возвращает клиентов в диалог и передаёт сложные сделки менеджерам. Подключаем его к вашим каналам и CRM и перестраиваем воронку вокруг этого процесса.</p>
-      <div class="inline-actions"><a class="button primary" href="#composition">Подобрать состав</a><a class="text-link" href="#demo">Пройти сделку <span aria-hidden="true">↓</span></a></div>
+      <div class="inline-actions"><a class="button primary" href="#composition">Подобрать состав</a><a class="text-link" href="#demo">Как работает ИИ</a></div>
     </div>
     <div class="pipeline" data-inview aria-label="Маршруты заявки">
       <p class="pipeline-caption meta">Маршрут заявки</p>
@@ -14,23 +14,33 @@
     </div>
   </div>
 </section>
-$demo
+<section class="sales-insight" id="demo" aria-labelledby="insight-title">
+  <div class="wrap insight-layout">
+    <div class="insight-intro"><h2 id="insight-title">Как ИИ принимает решение</h2><p>ИИ учитывает контекст переписки, обращается к актуальным данным и действует по правилам вашей воронки. Вы заранее определяете полномочия и случаи, когда нужен сотрудник.</p></div>
+    <div class="insight-board" aria-label="Пример обработки заказа">
+      <div class="insight-bar"><span>Учебная заявка</span><span>Заказ для офиса</span></div>
+      <details class="insight-case" open><summary><span>Понять запрос</span></summary><p>Клиенту нужно восемь кресел к пятнице и счёт на компанию. ИИ сохраняет количество, сроки и условия оплаты в CRM и уточняет недостающие данные.</p></details>
+      <details class="insight-case"><summary><span>Проверить условия</span></summary><p>Система запрашивает остатки и сроки доставки в подключённых источниках. Например, на складе шесть кресел, а дата поставки остальных ещё не подтверждена.</p></details>
+      <details class="insight-case"><summary><span>Выбрать действие</span></summary><p>По согласованным правилам ИИ не обещает неподтверждённую поставку. Он передаёт менеджеру историю и задачу проверить другой склад. После согласования может продолжить общение и оформление заказа.</p></details>
+      <details class="insight-case"><summary><span>Зафиксировать результат</span></summary><p>В CRM остаются проверенные данные, ответственный и срок следующего контакта. Статус оплаты обновляется после подтверждения из подключённого источника.</p></details>
+    </div>
+  </div>
+</section>
 <section class="wrap composition" id="composition" aria-labelledby="composition-title">
   <div class="section-head">
     <h2 id="composition-title">Состав отдела</h2>
-    <p>Начните с «Базы» и подключите роли для тех этапов, где застревают сделки.</p>
   </div>
   <form class="offer-form" action="/audit/" method="get" id="offer-form" data-offer data-base-setup="$base_setup" data-base-monthly="$base_monthly">
     <div class="roles">
       $roles
     </div>
     <div class="estimate" aria-label="Стоимость выбранного состава" aria-live="polite">
-      <div><p class="meta">Внедрение, разово</p><p class="amount" data-price-setup>120 000 ₽</p></div>
-      <div><p class="meta">Сопровождение, в месяц</p><p class="amount" data-price-monthly>25 000 ₽</p></div>
-      <button class="button primary" type="submit">Перенести состав в заявку <span class="icon diagonal" aria-hidden="true"></span></button>
+      <div><p class="meta">Внедрение, от</p><p class="amount" data-price-setup>$base_setup_label</p></div>
+      <div><p class="meta">Сопровождение в месяц, от</p><p class="amount" data-price-monthly>$base_monthly_label</p></div>
+      <button class="button primary" type="submit">Перенести состав в заявку</button>
     </div>
   </form>
-  <details class="scope-note"><summary>Условия расчёта</summary><p>Ориентиры для одной компании, одной CRM, одной воронки, одного прайса и стандартных интеграций. Для «Базы» — до 500 новых сделок в месяц. Сторонние лицензии, телефонию и сверхлимитный расход оцениваем отдельно. Итоговую цену согласуем после диагностики.</p></details>
+  <details class="scope-note"><summary>Условия расчёта</summary><p>Ориентиры для одной компании, одной CRM, одной воронки, одного прайса и стандартных интеграций. Для «Базы» — до 500 новых сделок в месяц. Сторонние лицензии, телефонию и сверхлимитный расход оцениваем отдельно. Итоговую цену согласуем по результатам аудита.</p></details>
 </section>
 <section class="roi" id="effect" aria-labelledby="effect-title">
   <div class="wrap">
@@ -45,12 +55,12 @@ $demo
       </div>
       <div class="roi-result">
         <p class="meta">Чистый эффект в месяц</p>
-        <p class="amount" data-net>35 000 ₽</p>
+        <p class="amount" data-net>$base_net_label</p>
         <dl>
           <div><dt>Заявок можно вернуть в диалог</dt><dd data-recovered>8 в мес.</dd></div>
           <div><dt>Продаж из них</dt><dd data-missed>4 в мес.</dd></div>
           <div><dt>Потенциальная выручка</dt><dd data-revenue>120 000 ₽</dd></div>
-          <div><dt>Окупаемость внедрения</dt><dd data-payback>3,43 мес.</dd></div>
+          <div><dt>Окупаемость внедрения</dt><dd data-payback>$base_payback_label</dd></div>
           <div><dt>Высвобожденное время</dt><dd data-hours>16,67 ч/мес.</dd></div>
         </dl>
         <p data-effect-note>Срок после выхода на указанный месячный эффект.</p>
@@ -63,6 +73,6 @@ $demo
       <div><strong>Меньше ручной работы</strong><p>ИИ забирает типовые ответы и напоминания. Высвобождённое время можно направить на продажи или снизить затраты на обработку.</p></div>
     </div>
     <p class="formula">Чистый эффект = выручка от возвращённых сделок × маржинальность − сопровождение выбранного состава. Окупаемость = внедрение ÷ чистый эффект, если он положительный. Время считаем отдельно по сценарию: 5 минут ручной работы на обращение передаём ИИ.</p>
-    <button class="button primary roi-apply" form="offer-form" type="submit">Передать состав на разбор <span class="icon diagonal" aria-hidden="true"></span></button>
+    <button class="button primary roi-apply" form="offer-form" type="submit">Передать состав на разбор</button>
   </div>
 </section>

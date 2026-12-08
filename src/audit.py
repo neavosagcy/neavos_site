@@ -9,12 +9,12 @@ import smtplib
 import ssl
 import uuid
 
-from src.pages import ADDONS, CATALOG, CHANNELS
+from src.pages import CATALOG, CHANNELS, ROLE_ALIASES, selected_roles
 
 MAIL_FROM = "neavos@neavos.ru"
 LOCAL_MAIL_TO = "qa-recipient@example.test"
-DEFAULT_CONSENT_REVISION = "draft-2026-12-03-v2"
-SUBJECT = "neavos · заявка на разбор воронки"
+DEFAULT_CONSENT_REVISION = "draft-2026-12-04-v4"
+SUBJECT = "neavos · заявка на аудит воронки"
 EMAIL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+")
 TELEGRAM = re.compile(r"@?[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]")
 
@@ -35,19 +35,25 @@ def field(payload, key, limit):
 def validate(payload):
     roles = payload.get("roles", [])
     valid_roles = isinstance(roles, list) and all(isinstance(item, str) for item in roles)
-    selected = [role["id"] for role in ADDONS if valid_roles and role["id"] in roles]
+    selected = selected_roles(roles) if valid_roles else []
+    normalized_roles = {ROLE_ALIASES.get(role, role) for role in roles} if valid_roles else set()
     values = {
+        "name": field(payload, "name", 100), "company": field(payload, "company", 160),
         "task": field(payload, "task", 4000), "contact": field(payload, "contact", 254),
         "channel": field(payload, "channel", 20), "consent": field(payload, "consent", 3), "roles": selected,
     }
     error = ""
-    if not 10 <= len(values["task"]) <= 4000:
+    if not 1 <= len(values["name"]) <= 100 or any(c in values["name"] for c in "\r\n"):
+        error = "Укажите имя в пределах 100 символов."
+    elif len(values["company"]) > 160 or any(c in values["company"] for c in "\r\n"):
+        error = "Укажите название компании в пределах 160 символов."
+    elif not 10 <= len(values["task"]) <= 4000:
         error = "Опишите задачу в 10–4000 символах."
     elif values["channel"] not in CHANNELS:
         error = "Выберите канал ответа."
     elif len(values["contact"]) > 254 or not CONTACT_RULES[values["channel"]][0].fullmatch(values["contact"]):
         error = CONTACT_RULES[values["channel"]][1]
-    elif not valid_roles or len(set(roles)) != len(selected):
+    elif not valid_roles or len(normalized_roles) != len(selected):
         error = "Проверьте выбранные роли ИИ-отдела."
     elif values["consent"] != "yes":
         error = "Отметьте согласие на обработку данных для ответа на заявку."
@@ -104,7 +110,9 @@ def format_message(submission, request_id, settings):
     if submission["channel"] == "email":
         message["Reply-To"] = contact
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    company = submission["company"] or "—"
     message.set_content(
+        f'Имя: {submission["name"]}\nКомпания: {company}\n\n'
         f'Задача:\n{submission["task"]}\n\n'
         f'Канал ответа: {CHANNELS[submission["channel"]]}\nКонтакт: {contact}\n'
         f'Состав: {", ".join(roles)}\n\n'

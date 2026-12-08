@@ -1,4 +1,5 @@
-import { wordScene, handsScene } from "./scenes.js";
+import Lenis from "/assets/vendor/lenis.mjs";
+import { wordScene, handsScene, staticFooterWord } from "./scenes.js";
 import { initDeal } from "./deal.js";
 import { initOffer } from "./offer.js";
 import { initAudit } from "./audit.js";
@@ -9,9 +10,21 @@ const hands = document.querySelector("[data-hands]");
 const deal = document.querySelector(".demo-section");
 const offer = document.querySelector("[data-offer]");
 const audit = document.querySelector("[data-audit]");
-if (word) wordScene(word).catch(() => {});
+const smooth = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)");
+let lenis;
+function syncScroll() {
+  lenis?.destroy();
+  lenis = smooth.matches ? new Lenis({ autoRaf: true, lerp: .16 }) : null;
+}
+smooth.addEventListener("change", syncScroll);
+syncScroll();
+
+if (word) {
+  wordScene(word).catch(() => {});
+}
 const footer = document.querySelector("[data-footer-mark]");
-if (footer) wordScene(footer).catch(() => {});
+if (footer) staticFooterWord(footer).catch(() => {});
+
 if (hands) handsScene(hands).catch(() => {});
 if (deal) initDeal(deal).catch(() => {});
 if (offer) initOffer(offer);

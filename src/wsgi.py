@@ -18,7 +18,7 @@ from build import DIST
 from src.audit import deliver, normalize_id, validate
 from src.pages import audit_page
 
-PAGES = {"/", "/sales/", "/agency/", "/audit/", "/privacy/", "/consent/"}
+PAGES = {"/", "/sales/", "/agency/", "/audit/", "/privacy/"}
 LIMIT = 32768
 RETRY = "Почтовый сервер не подтвердил приём заявки. Данные сохранены, попробуйте ещё раз."
 BAD_REQUEST = "Не удалось прочитать заявку. Проверьте поля и повторите отправку."
@@ -109,6 +109,8 @@ def application(environ, start_response):
     method = environ.get("REQUEST_METHOD", "GET").upper()
     head = method == "HEAD"
     if method in ("GET", "HEAD"):
+        if path in ("/consent", "/consent/"):
+            return response(start_response, 308, "", headers=(("Location", "/privacy/"),), head=head)
         if path == "/audit/":
             query = parse_qs(environ.get("QUERY_STRING", ""), max_num_fields=24)
             return response(start_response, 200, audit_page({"roles": query.get("role", [])}),

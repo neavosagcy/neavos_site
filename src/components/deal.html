@@ -1,52 +1,49 @@
-<section class="demo-section" id="demo" aria-labelledby="demo-title" $mode>
-  <div class="demo-track">
-    <div class="demo-sticky wrap">
-      <div class="section-head demo-head">
-        <h2 id="demo-title">Из сообщения в сделку</h2>
-        <p>$hint</p>
+<section class="demo-section" id="demo" aria-labelledby="demo-title">
+  <div class="wrap">
+    <div class="section-head demo-head">
+      <h2 id="demo-title">Из сообщения в сделку</h2>
+    </div>
+    <div class="demo-shell" data-deal>
+      <div class="editor-bar"><span class="meta">Учебная сделка</span><span class="meta editor-index" data-step-label>01 / 05 · Обращение</span></div>
+      <div class="editor-controls" data-interactive hidden role="group" aria-label="Маршрут заявки">
+        <button type="button" data-branch="standard" aria-pressed="true">Типовая заявка</button>
+        <button type="button" data-branch="complex" aria-pressed="false">Сложная заявка</button>
       </div>
-      <div class="demo-shell" data-deal>
-        <div class="editor-bar"><span class="meta">Учебная сделка</span><span class="meta editor-index" data-step-label>01 / 05 · Обращение</span></div>
-        <div class="editor-controls" data-interactive hidden role="group" aria-label="Маршрут заявки">
-          <button type="button" data-branch="standard" aria-pressed="true">Типовая заявка</button>
-          <button type="button" data-branch="complex" aria-pressed="false">Сложная заявка</button>
-        </div>
-        <div class="editor-stage">
-          <div class="chat-panel" role="region" aria-labelledby="chat-title">
-            <h3 class="meta" id="chat-title">Переписка</h3>
-            <div class="message buyer" data-buyer>
-              <p class="meta">Покупатель</p><p data-buyer-text>Здравствуйте! Хочу записаться на пробное занятие в субботу.</p>
-            </div>
-            <div class="message agent">
-              <p class="meta">ИИ-отдел</p><p data-agent-text>Здравствуйте! Подскажу свободное время. Сколько человек планирует прийти?</p>
-            </div>
+      <div class="editor-stage">
+        <div class="chat-panel" data-lenis-prevent role="region" aria-labelledby="chat-title">
+          <h3 class="meta" id="chat-title">Переписка</h3>
+          <div class="message buyer" data-buyer>
+            <p class="meta">Покупатель</p><p data-buyer-text>Привет! Мы с подругой хотим на керамику в эту субботу. Ни разу не пробовали, нам подойдёт?</p>
           </div>
-          <div class="crm-panel" role="region" aria-labelledby="crm-title">
-            <h3 class="meta" id="crm-title">Карточка CRM <span>№ 024</span></h3>
-            <dl class="crm-fields">
-              <div><dt>Канал</dt><dd>Чат на сайте</dd></div>
-              <div data-field><dt>Статус</dt><dd>Новая заявка</dd></div>
-              <div data-detail hidden><dt></dt><dd></dd></div>
-            </dl>
-            <p class="crm-event" data-event hidden></p>
-            <details class="history" data-history hidden><summary>Посмотреть переписку целиком</summary><ol></ol></details>
+          <div class="message agent">
+            <p class="meta">ИИ-отдел</p><p data-agent-text>Да, есть занятие для начинающих. Мастер помогает на каждом этапе. Удобнее до обеда или ближе к вечеру?</p>
           </div>
-          <div class="connector-still" aria-hidden="true"></div>
-          <canvas class="connector" aria-hidden="true"></canvas>
         </div>
-        <div class="editor-bottom" data-interactive hidden>
-          <button type="button" class="editor-prev" data-prev>Назад</button>
-          <ol class="step-dots" aria-label="Этапы">$steps</ol>
-          <button type="button" class="editor-next" data-next>Дальше</button>
+        <div class="crm-panel" data-lenis-prevent role="region" aria-labelledby="crm-title">
+          <h3 class="meta" id="crm-title">Карточка CRM <span>№ 024</span></h3>
+          <dl class="crm-fields">
+            <div><dt>Канал</dt><dd>Чат на сайте</dd></div>
+            <div data-field><dt>Запрос</dt><dd>Два новичка, суббота</dd></div>
+            <div data-detail hidden><dt></dt><dd></dd></div>
+          </dl>
+          <p class="crm-event" data-event hidden></p>
         </div>
-        <p class="sr-only" data-announcer aria-live="polite"></p>
-        <div class="demo-nojs" data-static-deal>
-          <ol><li>Покупатель пишет в чат.</li><li>ИИ уточняет число участников.</li><li>Заявка квалифицируется.</li><li>По правилам выбирается маршрут.</li><li>Результат и следующий шаг записываются в CRM.</li></ol>
-          <p><strong>Типовая заявка.</strong> Два места на субботу, 17:00. Запись подтверждена расписанием.</p>
-          <p><strong>Сложная заявка.</strong> Менеджер получает переписку и причину передачи (индивидуальная смета и счёт на компанию). Ответ сегодня до 18:00.</p>
-          <p><a href="/audit/">Разобрать мою воронку</a></p>
-        </div>
+        <div class="connector-still" aria-hidden="true"></div>
+        <canvas class="connector" aria-hidden="true"></canvas>
+      </div>
+      <div class="editor-bottom" data-interactive hidden>
+        <button type="button" class="editor-prev" data-prev>Назад</button>
+        <ol class="step-dots" aria-label="Этапы">$steps</ol>
+        <button type="button" class="editor-next" data-next>Дальше</button>
+      </div>
+      <p class="sr-only" data-announcer aria-live="polite"></p>
+      <div class="demo-nojs" data-static-deal>
+        <ol><li>Покупатель пишет в чат.</li><li>ИИ уточняет время и пожелания.</li><li>ИИ проверяет доступность и условия.</li><li>По правилам выбирается маршрут.</li><li>Результат и следующий шаг записываются в CRM.</li></ol>
+        <p><strong>Типовая заявка.</strong> Два места на субботу, 17:00. Запись подтверждена расписанием.</p>
+        <p><strong>Сложная заявка.</strong> Менеджер получает переписку и причину передачи (индивидуальная смета и счёт на компанию). Ответ сегодня до 18:00.</p>
+        <p><a href="/audit/">Разобрать мою воронку</a></p>
       </div>
     </div>
+    <details class="history demo-history" data-history inert><summary>Посмотреть переписку целиком</summary><ol></ol></details>
   </div>
 </section>

@@ -9,6 +9,7 @@ SOURCE = Path(__file__).parent
 CATALOG = json.loads((SOURCE / "catalog.json").read_text())
 DEAL = json.loads((SOURCE / "deal.json").read_text())
 ADDONS = CATALOG[1:]
+ROLE_ALIASES = {"account": "farmer"}
 CHANNELS = {"email": "Электронная почта", "telegram": "Telegram", "vk": "ВКонтакте"}
 
 
@@ -20,9 +21,14 @@ def rubles(value):
     return f"{value:,}".replace(",", " ") + " ₽"
 
 
+def selected_roles(values):
+    ids = {ROLE_ALIASES.get(value, value) for value in values}
+    return [role["id"] for role in ADDONS if role["id"] in ids]
+
+
 def shell(route, title, description, content):
     links = []
-    for path, label in (("/sales/", "ИИ-отдел продаж"), ("/agency/", "Агентство"), ("/audit/", "Созвон")):
+    for path, label in (("/sales/", "ИИ-отдел продаж"), ("/agency/", "О нас"), ("/audit/", "Аудит")):
         current = ' aria-current="page"' if path == route else ""
         nav_class = ' class="nav-audit"' if path == "/audit/" else ""
         links.append(f'<a{nav_class} href="{path}"{current}>{label}</a>')
@@ -40,14 +46,12 @@ def shell(route, title, description, content):
     )
 
 
-def demo(product=False):
+def demo():
     steps = "".join(
         f'<li><button type="button" data-step="{index}" aria-label="{escape(name)}">{index + 1:02}</button></li>'
         for index, name in enumerate(DEAL["steps"])
     )
-    hint = ("Выберите сценарий и переключайте шаги. Посмотрите, как переписка меняет карточку в CRM."
-            if product else "Прокрутите сцену или переключите шаг вручную. Посмотрите, как переписка меняет карточку в CRM.")
-    return component("deal", steps=steps, mode="data-product-deal" if product else "data-scroll-deal", hint=hint)
+    return component("deal", steps=steps)
 
 
 def role_rows():
@@ -62,7 +66,7 @@ def role_rows():
             f'<div><dt>{label}</dt><dd>{escape(role[key])}</dd></div>'
             for label, key in (("Вход", "input"), ("Действие", "action"), ("Итог", "result"))
         )
-        rows.append(f'<div class="role">{heading}<p class="role-unit">'
+        rows.append(f'<div class="role" id="module-{role["id"]}">{heading}<p class="role-unit">'
                     f'{rubles(role["setup"])} / {rubles(role["monthly"])} в мес.</p>'
                     f'<details class="role-details"><summary>Подробнее</summary><dl>{details}</dl></details></div>')
     return "".join(rows)
@@ -70,8 +74,8 @@ def role_rows():
 
 def audit_page(values=None, error="", success=False):
     values = values or {}
-    selected = values.get("roles", ())
-    options = '<option value="">Выберите канал</option>' + "".join(
+    selected = selected_roles(values.get("roles", ()))
+    options = '<option value="">Выберите</option>' + "".join(
         f'<option value="{ident}"{" selected" if values.get("channel") == ident else ""}>{name}</option>'
         for ident, name in CHANNELS.items()
     )
@@ -83,14 +87,15 @@ def audit_page(values=None, error="", success=False):
     content = component(
         "audit", channel_options=options, role_options=roles,
         selected_addons=f" + доп. роли ({len(selected)})" if selected else "",
+        applicant_name=escape(values.get("name", "")), company=escape(values.get("company", "")),
         task=escape(values.get("task", "")),
         contact=escape(values.get("contact", "")),
         consent_checked="checked" if values.get("consent") == "yes" else "",
         form_visibility="hidden" if success else "", success_visibility="" if success else "hidden",
         error_visibility="" if error else "hidden", error=escape(error),
     )
-    return shell("/audit/", "Разобрать мою воронку — neavos",
-                 "Оставьте задачу и контакт, чтобы согласовать созвон с основателем neavos.", content)
+    return shell("/audit/", "Аудит воронки продаж — neavos",
+                 "Оставьте заявку на аудит воронки продаж с основателем neavos.", content)
 
 
 def legal_page(slug):
@@ -115,15 +120,26 @@ def legal_page(slug):
 
 
 def static_pages():
+    home_lanes = "".join(
+        f'<li><a href="/sales/#composition"><span>{escape(role["scope"])}</span>'
+        f'<strong>{escape(role["name"])}</strong></a></li>'
+        for role in ADDONS
+    )
+    base_setup, base_monthly = CATALOG[0]["setup"], CATALOG[0]["monthly"]
+    # The initial calculator example uses four sales at 15,000 ₽ margin.
+    base_net = 60000 - base_monthly
+    base_payback = f"{base_setup / base_net:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     return {
         "/": shell("/", "neavos",
                    "Проектируем систему продаж и внедряем ИИ-отдел. Пройдите учебную сделку и запишитесь на разбор воронки.",
-                   component("home", demo=demo())),
+                   component("home", demo=demo(), overview_lanes=home_lanes)),
         "/sales/": shell("/sales/", "ИИ-отдел продаж — neavos",
-                         "Как работает ИИ-отдел продаж neavos. Учебная сделка, подбор ролей, стоимость и расчёт эффекта.",
-                         component("sales", demo=demo(product=True), roles=role_rows(),
-                                   base_setup=CATALOG[0]["setup"], base_monthly=CATALOG[0]["monthly"])),
-        "/agency/": shell("/agency/", "Агентство — neavos", "Как проходит разбор заявки, внедрение и приёмка ИИ-отдела продаж.",
+                         "Как работает ИИ-отдел продаж neavos. Пример очереди сделок в CRM, состав, стоимость и расчёт эффекта.",
+                         component("sales", roles=role_rows(),
+                                   base_setup=base_setup, base_monthly=base_monthly,
+                                   base_setup_label=rubles(base_setup), base_monthly_label=rubles(base_monthly),
+                                   base_net_label=rubles(base_net), base_payback_label=base_payback + " мес.")),
+        "/agency/": shell("/agency/", "О нас — neavos", "Как neavos проектирует системы продаж и помогает ИИ и менеджерам работать в одной воронке.",
                           component("agency")),
-        "/audit/": audit_page(), "/privacy/": legal_page("privacy"), "/consent/": legal_page("consent"),
+        "/audit/": audit_page(), "/privacy/": legal_page("privacy"),
     }

@@ -22,7 +22,7 @@ export function initAudit(form) {
       telegram: ["Имя пользователя Telegram", "@username", "Укажите имя пользователя, по которому вас можно найти."],
       vk: ["Профиль ВКонтакте", "vk.com/id123456", "Укажите ссылку или короткий адрес профиля, на который можно ответить."],
     };
-    const [title, placeholder, description] = options[channel.value] || ["Ваш контакт", "Email, @имя или профиль ВКонтакте", "Контакт для ответа."];
+    const [title, placeholder, description] = options[channel.value] || ["Ваш контакт", "", "Сначала выберите канал."];
     const email = channel.value === "email";
     contact.type = email ? "email" : "text";
     contact.inputMode = email ? "email" : "text";
@@ -40,6 +40,7 @@ export function initAudit(form) {
     if (pending) return;
     const fields = new FormData(form);
     const data = {
+      name: fields.get("name"), company: fields.get("company"),
       task: fields.get("task"), channel: fields.get("channel"), contact: fields.get("contact"),
       roles: fields.getAll("role"), consent: fields.get("consent"),
     };

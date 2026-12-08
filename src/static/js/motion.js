@@ -234,7 +234,7 @@ export function initScrollShell() {
     const delta = current - previous;
     previous = current;
     header.toggleAttribute("data-floating", current >= header.offsetHeight);
-    if (current < header.offsetHeight || current < headerAnchor - 9) {
+    if (current < header.offsetHeight || current < headerAnchor - 65) {
       header.removeAttribute("data-away");
       headerAnchor = current;
     } else if (current > headerAnchor + 13) {

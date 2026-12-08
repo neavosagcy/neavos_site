@@ -28,7 +28,7 @@ const screenshot = (page, name) => page.screenshot({path: `${output}/${name}.png
 const visible = async (locator) => { await locator.waitFor({state:"visible", timeout:maxWait}); assert(await locator.isVisible()); };
 const canvasSignature = (page, selector) => page.locator(selector).evaluate(node => node.toDataURL());
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const paths = ["/", "/sales/", "/agency/", "/audit/", "/privacy/", "/consent/"];
+const paths = ["/", "/sales/", "/agency/", "/audit/", "/privacy/"];
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -90,28 +90,20 @@ try {
 
   const homeDeal = page.locator("[data-deal][data-ready]");
   await visible(homeDeal);
-  const story = page.locator(".demo-section.is-scroll");
-  await story.waitFor();
-  const goToStep = (index) => story.evaluate((section, index) => {
-    const track = section.querySelector(".demo-track");
-    const pin = section.querySelector(".demo-sticky");
-    const distance = track.offsetHeight - pin.offsetHeight;
-    scrollTo(0, track.getBoundingClientRect().top + scrollY + distance * (index + .5) / 5);
-  }, index);
-  for (const index of [0, 1, 2, 1, 0]) {
-    const step = new RegExp(`0${index + 1} / 05`);
-    await goToStep(index);
-    await page.waitForFunction(source => new RegExp(source).test(document.querySelector("[data-step-label]").textContent), step.source);
-    const fullStage = await story.locator(".demo-sticky").boundingBox();
-    assert(fullStage.y >= -2 && fullStage.y + fullStage.height <= 902);
-    const control = await homeDeal.getByRole("button", {name:"Дальше"}).boundingBox();
-    assert(control.y >= 0 && control.y + control.height <= 900);
-  }
-  assert.equal(await page.locator(".header").getAttribute("data-away"), null);
-  await homeDeal.getByRole("button", {name:"Дальше"}).click();
+  assert.equal(await page.getByRole("link", {name:"Посмотреть сделку"}).count(), 0);
+  assert.equal(await page.locator("a .diagonal, button .diagonal").count(), 0);
+  assert(await page.evaluate(() => Boolean(window.gsap && window.lenisVersion)));
+  await homeDeal.evaluate(node => node.scrollIntoView({block:"center"}));
+  await page.evaluate(() => scrollBy(0, 100));
+  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /01 \/ 05/);
+  const forward = homeDeal.getByRole("button", {name:"Дальше"});
+  await forward.scrollIntoViewIfNeeded();
+  const nextBefore = await forward.boundingBox();
+  const scrollBefore = await page.evaluate(() => scrollY);
+  await forward.click();
   assert.match(await homeDeal.locator("[data-step-label]").innerText(), /02 \/ 05/);
-  const forward = await homeDeal.getByRole("button", {name:"Дальше"}).boundingBox();
-  assert(forward.y + forward.height <= 900);
+  assert.equal((await forward.boundingBox()).y, nextBefore.y);
+  assert.equal(await page.evaluate(() => scrollY), scrollBefore);
   await delay(410);
   await screenshot(page, "desktop-editor");
   await page.locator(".handoff").evaluate(node => node.scrollIntoView());
@@ -139,6 +131,10 @@ try {
   }
   const closingCta = page.locator("[data-closing-cta]");
   await homeDeal.locator(".editor-bottom button:enabled").last().evaluate(node => node.focus({ preventScroll: true }));
+  for (const link of await page.locator("#sales-overview a").all()) {
+    await page.keyboard.press("Tab");
+    assert(await link.evaluate(node => document.activeElement === node));
+  }
   await page.keyboard.press("Tab");
   assert(await closingCta.evaluate(node => document.activeElement === node));
   await page.waitForFunction(() => {
@@ -171,9 +167,11 @@ try {
   const footerMark = page.locator(".footer-mark");
   await footerMark.scrollIntoViewIfNeeded();
   await visible(footerMark.locator(".is-drawn canvas"));
+  await page.mouse.move(5, 5);
+  await delay(1800);
   const footerRest = await canvasSignature(page, ".footer-mark canvas");
-  const footerBox = await footerMark.boundingBox();
-  await page.mouse.move(footerBox.x + footerBox.width * .65, footerBox.y + footerBox.height * .52);
+  const footerLinks = await page.locator(".footer-grid").boundingBox();
+  await page.mouse.move(footerLinks.x + footerLinks.width * .65, footerLinks.y + 17);
   await delay(175);
   assert.notEqual(await canvasSignature(page, ".footer-mark canvas"), footerRest);
   await screenshot(page, "desktop-footer-glow");
@@ -215,7 +213,7 @@ try {
       await screenshot(page, "desktop-sales");
     }
     if (destination === "/agency/") {
-      await page.locator(".agency-note[data-entered]").waitFor();
+      await page.locator(".agency-principle").waitFor();
       await delay(330);
       await screenshot(page, "desktop-agency");
     }
@@ -234,11 +232,20 @@ try {
   await page.locator("footer a[href='/privacy/']").click();
   await page.waitForURL(url + "/privacy/");
   assert(await page.locator("[data-page-transition]").isHidden());
-  await page.locator("footer a[href='/consent/']").click();
-  await page.waitForURL(url + "/consent/");
-  assert(await page.locator("[data-page-transition]").isHidden());
+  assert.equal(await page.locator("footer nav[aria-label='Документы'] a").count(), 1);
+  await stable(page, "/consent/");
+  assert.equal(page.url(), url + "/privacy/");
 
-  await stable(page, "/sales/");
+  const overview = await page.goto(url + "/#sales-overview");
+  assert(overview.ok());
+  await visible(page.getByRole("heading", {name: "ИИ-отдел продаж", exact:true}));
+  assert.deepEqual(await page.locator(".overview-lanes strong").allTextContents(),
+    ["Хантер", "Клоузер", "Оператор", "Фермер", "Помощник РОПа"]);
+  await page.locator('.overview-lanes a[href="/sales/#module-operator"]').click();
+  await page.waitForURL(url + "/sales/#module-operator");
+  await visible(page.locator("#module-operator:target"));
+
+  await stable(page, "/#demo");
   const demo = page.locator("[data-deal]");
   await visible(demo.getByRole("button", {name:"Дальше"}));
   const controlsPosition = () => demo.locator(".editor-bottom").evaluate(node =>
@@ -251,12 +258,11 @@ try {
   }
   for (let index = 0; index < 4; index++) await page.keyboard.press("Enter");
   await visible(demo.getByText("Запись подтверждена", {exact:true}));
-  await page.locator(".demo-sticky").evaluate(node => node.scrollIntoView());
+  await page.locator(".demo-section > .wrap").evaluate(node => node.scrollIntoView());
   await delay(375);
   await screenshot(page, "deal-standard");
   await demo.getByRole("button", {name:"Сложная заявка"}).click();
   assert.match(await demo.locator("[data-step-label]").innerText(), /01 \/ 05/);
-  assert(await demo.locator("[data-buyer]").evaluate(node => node.getAnimations().length > 0));
   for (let step = 2; step <= 5; step++) {
     await demo.getByRole("button", {name:"Дальше"}).click();
     assert.match(await demo.locator("[data-step-label]").innerText(), new RegExp(`0${step} / 05`));
@@ -266,17 +272,23 @@ try {
   await visible(demo.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
   await delay(375);
   await screenshot(page, "deal-complex");
-  await demo.getByText("Посмотреть переписку целиком").click();
-  assert.equal(await demo.locator("[data-history] li").count(), 5);
+  await page.getByText("Посмотреть переписку целиком").click();
+  assert.equal(await page.locator("[data-history] li").count(), 5);
   assert.equal(await controlsPosition(), controlsStart);
   await demo.getByRole("button", {name:"Назад"}).click();
   assert.match(await demo.locator("[data-step-label]").innerText(), /04 \/ 05/);
 
+  await stable(page, "/sales/");
+  assert.equal(await page.locator("[data-deal]").count(), 0);
+  await page.getByText("Подписка для команды", {exact:true}).click();
+  await visible(page.getByText("Сверить оплату сегодня", {exact:true}));
+  assert.equal(await page.locator(".insight-case[open]").count(), 1);
+
   const price = async (selector, amount) => page.waitForFunction(([selector, amount]) => document.querySelector(selector).textContent.replace(/\s/g, "") === amount, [selector, amount]);
   await price("[data-price-setup]", "120000₽");
-  await price("[data-price-monthly]", "25000₽");
-  await price("[data-net]", "35000₽");
-  await price("[data-payback]", "3,43мес.");
+  await price("[data-price-monthly]", "30000₽");
+  await price("[data-net]", "30000₽");
+  await price("[data-payback]", "4мес.");
   await price("[data-missed]", "4вмес.");
   await price("[data-revenue]", "120000₽");
   await price("[data-hours]", "16,67ч/мес.");
@@ -286,31 +298,33 @@ try {
   await page.locator("[data-calc=leads]").press("ArrowRight");
   await price("[data-hours]", "17,5ч/мес.");
   await page.locator("[data-calc=leads]").press("ArrowLeft");
-  for (const role of ["hunter", "closer", "account", "lead"]) await page.locator(`[data-offer] input[value="${role}"]`).check();
-  await price("[data-price-setup]", "330000₽");
-  await price("[data-price-monthly]", "70000₽");
-  await price("[data-net]", "-10000₽");
+  for (const role of ["hunter", "closer", "operator", "farmer", "lead"]) await page.locator(`[data-offer] input[value="${role}"]`).check();
+  await price("[data-price-setup]", "350000₽");
+  await price("[data-price-monthly]", "115000₽");
+  await price("[data-net]", "-55000₽");
   const average = page.locator("[data-calc=ticket]");
-  for (let tick = 0; tick < 5; tick++) await average.press("ArrowRight");
-  await price("[data-net]", "0₽");
+
   await visible(page.getByText("При этих вводных внедрение не окупается."));
-  for (let tick = 0; tick < 35; tick++) await average.press("ArrowRight");
-  await price("[data-net]", "70000₽");
-  await price("[data-payback]", "4,71мес.");
+  for (let tick = 0; tick < 40; tick++) await average.press("ArrowRight");
+  await price("[data-net]", "25000₽");
+  await price("[data-payback]", "14мес.");
   await page.locator(".roi").evaluate(node => node.scrollIntoView());
   await screenshot(page, "desktop-calculator");
-  await page.locator("[data-offer] input[value=account]").uncheck();
-  await page.locator("[data-offer] input[value=closer]").uncheck();
   await page.getByRole("button",{name:"Перенести состав в заявку"}).click();
   await page.waitForURL(/\/audit\//);
-  for (const path of ["/privacy/", "/consent/"]) {
-    assert.equal(await page.locator(`form a[href="${path}"]`).count(), 1);
-    assert.equal(await page.locator(`footer a[href="${path}"]`).count(), 1);
-  }
+  await visible(page.getByRole("heading", {name: "Разобрать мою воронку"}));
+  assert.equal(await page.locator("form .permission a").count(), 0);
+  assert.equal(await page.locator("footer nav[aria-label='Документы'] a").count(), 1);
+  assert.match(await page.locator("form .permission label").innerText(), /на условиях политики конфиденциальности/);
   assert.equal(await page.getByRole("link", {name:"Написать основателю"}).getAttribute("href"), "https://t.me/nagornykhcorporation");
-  for (const role of ["hunter", "lead"]) assert(await page.locator(`[data-audit] input[value="${role}"]`).isChecked());
+  for (const role of ["hunter", "closer", "operator", "farmer", "lead"]) assert(await page.locator(`[data-audit] input[value="${role}"]`).isChecked());
+  const telegram = page.getByRole("link", {name:"Написать основателю"});
+  assert.equal(await telegram.getAttribute("target"), "_blank");
+  assert.match(await telegram.getAttribute("rel"), /noopener/);
   const task = "Проверка из Chrome. После отправки КП сделки остаются без следующего шага.";
   const contact = "visitor-browser@example.test";
+  await page.getByLabel("Имя", {exact:true}).fill("Тестовый посетитель");
+  await page.getByLabel(/Компания/).fill("Тестовая компания");
   await page.locator("#task").fill(task);
   await page.locator("#channel").selectOption("vk");
   assert.equal(await page.getByLabel("Профиль ВКонтакте").getAttribute("placeholder"), "vk.com/id123456");
@@ -322,6 +336,8 @@ try {
     await page.getByRole("button",{name:"Отправить заявку"}).click();
     await visible(page.getByRole("alert"));
     assert.match(await page.getByRole("alert").innerText(), /не подтвердил/);
+    assert.equal(await page.getByLabel("Имя", {exact:true}).inputValue(), "Тестовый посетитель");
+    assert.equal(await page.getByLabel(/Компания/).inputValue(), "Тестовая компания");
     assert.equal(await page.locator("#task").inputValue(), task);
     assert.equal(await page.locator("#contact").inputValue(), contact);
     assert(await page.locator("[name=consent]").isChecked());
@@ -351,16 +367,19 @@ try {
   const mobile = await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   observe(mobile);
   await stable(mobile);
-  await mobile.locator(".demo-section.is-scroll").waitFor();
-  await mobile.locator(".demo-track").evaluate(track => {
-    const pin = track.querySelector(".demo-sticky");
-    scrollTo(0, track.getBoundingClientRect().top + scrollY + (track.offsetHeight - pin.offsetHeight) * .52);
-  });
-  await mobile.waitForFunction(() => document.querySelector("[data-step-label]").textContent.includes("03 / 05"));
-  const mobileControls = await mobile.getByRole("button", {name:"Дальше"}).boundingBox();
-  assert(mobileControls.y >= 0 && mobileControls.y + mobileControls.height <= 844);
+  const mobileDemo = mobile.locator("[data-deal][data-ready]");
+  await mobileDemo.waitFor();
+  await mobileDemo.locator("[data-branch=complex]").tap();
+  const mobileNext = mobileDemo.getByRole("button", {name:"Дальше"});
+  await mobileNext.scrollIntoViewIfNeeded();
+  const mobileControls = await mobileNext.boundingBox();
+  for (let step = 2; step <= 5; step++) {
+    await mobileNext.tap();
+    assert.equal((await mobileNext.boundingBox()).y, mobileControls.y);
+  }
+  await visible(mobile.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
   await delay(410);
-  await screenshot(mobile, "mobile-scroll-editor");
+  await screenshot(mobile, "mobile-click-editor");
   await mobile.locator(".process-list li").nth(1).evaluate(node => node.scrollIntoView({block:"center"}));
   await mobile.locator(".process-list li").nth(1).and(mobile.locator("[data-current]")).waitFor();
   await screenshot(mobile, "mobile-process");
@@ -377,13 +396,10 @@ try {
   await mobile.locator(".mobile-nav").getByRole("link",{name:"ИИ-отдел продаж"}).tap();
   await mobile.waitForURL(/\/sales\//);
   await mobile.locator("[data-page-transition]").waitFor({state:"hidden"});
-  await mobile.getByRole("button", {name:"Сложная заявка"}).tap();
-  assert.match(await mobile.locator("[data-step-label]").innerText(), /01 \/ 05/);
-  for (let step = 2; step <= 5; step++) await mobile.getByRole("button", {name:"Дальше"}).tap();
-  await visible(mobile.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
-  await mobile.locator(".editor-bar").evaluate(node => node.scrollIntoView());
-  await delay(375);
-  await screenshot(mobile, "mobile-editor");
+  assert.equal(await mobile.locator("[data-deal]").count(), 0);
+  await mobile.getByText("Комплектация офиса", {exact:true}).tap();
+  await visible(mobile.getByText("Согласовать график завтра", {exact:true}));
+  await screenshot(mobile, "mobile-sales-insight");
   await mobile.locator(".roi").evaluate(node => node.scrollIntoView());
   await screenshot(mobile, "mobile-calculator");
   await mobile.locator("[data-calc=leads]").tap();

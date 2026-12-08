@@ -49,6 +49,7 @@ class AuditIntegration(unittest.TestCase):
 
     def payload(self, **overrides):
         return {
+            "name": "Анна", "company": "Учебная студия",
             "task": "Проверка аудита. Теряются заявки после отправки КП.", "contact": "visitor@example.test",
             "channel": "email", "roles": ["hunter", "lead"], "consent": "yes", "requestId": str(uuid.uuid4()),
         } | overrides
@@ -67,7 +68,7 @@ class AuditIntegration(unittest.TestCase):
         self.assertEqual(message["From"], MAIL_FROM)
         self.assertEqual(message["To"], LOCAL_MAIL_TO)
         self.assertEqual(message["Reply-To"], data["contact"])
-        for value in (data["task"], data["contact"], "База, Хантер, Помощник РОПа", data["requestId"], "Согласие: да"):
+        for value in ("Имя: Анна", "Компания: Учебная студия", data["task"], data["contact"], "База, Хантер, Помощник РОПа", data["requestId"], "Согласие: да"):
             self.assertIn(value, message.get_content())
 
     def test_smtp_failure_allows_same_request_to_retry(self):
@@ -88,7 +89,7 @@ class AuditIntegration(unittest.TestCase):
 
     def test_server_validation_before_smtp(self):
         initial = len(self.sink.messages)
-        for override in ({"consent": "no"}, {"contact": "bad\r\nheader"}, {"roles": ["unknown"]}, {"task": "коротко"}):
+        for override in ({"name": " "}, {"company": "x" * 161}, {"consent": "no"}, {"contact": "bad\r\nheader"}, {"roles": ["unknown"]}, {"task": "коротко"}):
             self.assertEqual(self.send(self.payload(**override))[0], 422)
         self.assertEqual(len(self.sink.messages), initial)
 
@@ -104,13 +105,14 @@ class AuditIntegration(unittest.TestCase):
         self.assertEqual(status, 422)
 
     def test_form_route_restores_selected_roles(self):
-        with urlopen(self.base_url + "/audit/?role=hunter&role=lead") as result:
+        with urlopen(self.base_url + "/audit/?role=hunter&role=lead&role=account") as result:
             html = result.read().decode()
         self.assertIn('value="hunter" checked', html)
         self.assertIn('value="lead" checked', html)
+        self.assertIn('value="farmer" checked', html)
         self.assertNotIn(LOCAL_MAIL_TO, html)
 
     def test_catalog_totals(self):
-        self.assertEqual((CATALOG[0]["setup"], CATALOG[0]["monthly"]), (120000, 25000))
-        self.assertEqual(sum(role["setup"] for role in CATALOG), 330000)
-        self.assertEqual(sum(role["monthly"] for role in CATALOG), 70000)
+        self.assertEqual((CATALOG[0]["setup"], CATALOG[0]["monthly"]), (120000, 30000))
+        self.assertEqual(sum(role["setup"] for role in CATALOG), 350000)
+        self.assertEqual(sum(role["monthly"] for role in CATALOG), 115000)

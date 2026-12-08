@@ -1,5 +1,6 @@
 <section class="home-hero wrap" aria-labelledby="hero-title">
   <div class="word-frame" data-word-frame>
+    <div class="hero-atmosphere" aria-hidden="true"></div>
     <div class="word-stage" aria-hidden="true">
       <span class="word-still" data-word="neavos">neavos</span>
       <canvas aria-hidden="true"></canvas>
@@ -13,12 +14,24 @@
   <div class="hero-copy">
     <h1 id="hero-title">Больше продаж<br> из ваших заявок</h1>
     <div class="hero-actions">
-      <a class="button primary" href="/audit/">Разобрать мою воронку <span class="icon diagonal" aria-hidden="true"></span></a>
-      <a class="text-link" href="#demo">Посмотреть сделку <span aria-hidden="true">↓</span></a>
+      <a class="button primary" href="/audit/">Разобрать мою воронку</a>
     </div>
   </div>
 </section>
 $demo
+<section class="sales-overview" id="sales-overview" aria-labelledby="sales-overview-title">
+  <div class="wrap overview-layout">
+    <div class="overview-intro">
+      <h2 id="sales-overview-title">ИИ-отдел продаж</h2>
+      <p>От первого контакта до повторной покупки. Собираем нужные вам модули и связываем их с работой команды в одной CRM.</p>
+      <a class="button primary" href="/sales/">Подобрать модули</a>
+    </div>
+    <div class="overview-board" data-inview>
+      <a class="overview-base" href="/sales/#composition"><span><strong>База</strong><span>Входящие заявки и общая воронка</span></span><span class="overview-tag">Обязательный модуль</span></a>
+      <ol class="overview-lanes">$overview_lanes</ol>
+    </div>
+  </div>
+</section>
 <section class="handoff wrap" aria-labelledby="handoff-title">
   <div class="section-head">
     <h2 id="handoff-title">Когда подключается<br> человек</h2>

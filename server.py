@@ -17,7 +17,7 @@ from build import DIST, build
 from src.audit import deliver, normalize_id, validate
 from src.pages import audit_page
 
-PAGES = {"/", "/sales/", "/agency/", "/audit/", "/privacy/", "/consent/"}
+PAGES = {"/", "/sales/", "/agency/", "/audit/", "/privacy/"}
 LIMIT = 32768
 RETRY = "Почтовый сервер не подтвердил приём заявки. Данные сохранены, попробуйте ещё раз."
 MAX_REQUESTS = 12
@@ -95,6 +95,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         route = unquote(parsed.path)
+        if route in ("/consent", "/consent/"):
+            self.respond(308, "", headers=(("Location", "/privacy/"),))
+            return
         if route == "/audit/":
             query = parse_qs(parsed.query)
             self.respond(200, audit_page({"roles": query.get("role", [])}), headers=(("Cache-Control", "no-store"),))

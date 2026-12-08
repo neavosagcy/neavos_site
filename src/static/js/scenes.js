@@ -103,6 +103,25 @@ function wordLayer(word, width, height, scale, fill, outline) {
   return { canvas, fillMask };
 }
 
+export async function staticFooterWord(frame) {
+  const stage = frame.querySelector(".word-stage");
+  const canvas = stage.querySelector("canvas");
+  const ctx = surface(canvas);
+  if (!ctx) return;
+  await document.fonts.load("800 32px Bricolage");
+  if (!document.fonts.check("800 32px Bricolage")) return;
+  new ResizeObserver(() => {
+    const { width, height } = stage.getBoundingClientRect();
+    if (width < 2 || height < 2) return;
+    const scale = fit(canvas, width, height);
+    const layer = wordLayer("neavos", width, height, scale, "#e4e4e4", true);
+    if (!layer) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(layer.canvas, 0, 0);
+    stage.classList.add("is-drawn");
+  }).observe(stage);
+}
+
 function alphaAt(mask, x, y) {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -156,27 +175,27 @@ function dragGlyphs(ctx, mask, point, pull, strength, scale, colors) {
 const limit = (value, max) => Math.max(-max, Math.min(max, value));
 
 const glowColors = [
-  ["#fff0ad", "#ff9149", "#d3592e45"],
-  ["#ecffb8", "#a9e85e", "#559a4848"],
-  ["#ffdc96", "#dcaa68", "#e9874038"],
+  ["#ffe8b1", "#ff914a", "#ff572b35"],
+  ["#edffd2", "#a5e760", "#55b25e35"],
 ];
 
-const glowLifetime = 1750;
+const glowLifetime = 2700;
 
 function paintWordGlow(ctx, trails, now, scale) {
   for (const { x, y, dx, dy, size, born, tone } of trails) {
     const age = (now - born) / glowLifetime;
     const spread = size * (.37 + age * 1.14);
-    const [core, tint, edge] = glowColors[tone];
+    const [core, tint, edge] = glowColors[0];
     ctx.save();
     ctx.translate((x + dx * age) * scale, (y + dy * age) * scale);
-    ctx.rotate(Math.atan2(dy, Math.abs(dx) + 32) + .13 * Math.sin(age * Math.PI));
+    ctx.rotate(.04 * Math.sin(age * Math.PI));
     ctx.scale(spread * scale, spread * (.44 + .24 * age) * scale);
-    ctx.globalAlpha = Math.sin(Math.PI * age ** .65) ** 1.5 * .52;
+    ctx.globalAlpha = Math.sin(Math.PI * age ** .65) ** 1.5 * .76;
     const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     light.addColorStop(0, core);
     light.addColorStop(.28, tint);
-    light.addColorStop(.67, edge);
+    light.addColorStop(.58, "#a9e85e88");
+    light.addColorStop(.8, "#55b25e33");
     light.addColorStop(1, "transparent");
     ctx.fillStyle = light;
     ctx.fillRect(-1, -1, 2, 2);
@@ -193,6 +212,7 @@ export async function wordScene(frame) {
   if (!document.fonts.check("800 32px Bricolage")) return;
 
   const footer = frame.hasAttribute("data-footer-mark");
+  const pointerArea = footer ? frame.closest(".footer") || frame : frame;
   const word = stage.querySelector("[data-word]").dataset.word;
   const colors = [[255, 117, 31], [210, 249, 112], [137, 204, 74], [64, 146, 72]];
   const tint = footer ? document.createElement("canvas") : null;
@@ -201,7 +221,7 @@ export async function wordScene(frame) {
   let width, height, scale, layer;
   let target = null, position = null, previousPoint = null;
   let strength = 0, previousTime = 0, until = 0, grabbed = null;
-  let trails = [], lastGlow = null, pulseTone = 0;
+  let trails = [], lastGlow = null;
   let heroLit = false;
   const force = { x: 0, y: 0 };
   const drag = { x: 0, y: 0 };
@@ -222,7 +242,6 @@ export async function wordScene(frame) {
       if (position && target) position[axis] += (target[axis] - position[axis]) * (1 - Math.exp(-dt / 47));
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(layer.canvas, 0, 0);
     if (footer) {
       trails = reduced ? [] : trails.filter(({ born }) => now - born < glowLifetime);
       if (trails.length) {
@@ -233,9 +252,9 @@ export async function wordScene(frame) {
         tintCtx.globalCompositeOperation = "source-over";
         ctx.drawImage(tint, 0, 0);
       }
-    } else if (position && strength) {
-      dragGlyphs(ctx, layer.pixels, position, drag, strength, scale, colors);
     }
+    ctx.drawImage(layer.canvas, 0, 0);
+    if (!footer && position && strength) dragGlyphs(ctx, layer.pixels, position, drag, strength, scale, colors);
     stage.classList.add("is-drawn");
     const settling = Math.abs(drag.x - force.x) + Math.abs(drag.y - force.y) +
       (position && target ? Math.hypot(position.x - target.x, position.y - target.y) : 0);
@@ -269,12 +288,12 @@ export async function wordScene(frame) {
       if (!lastGlow || (distance > Math.max(15, width * .022) && now - lastGlow.born > 54)) {
         const direction = Math.sign(x - previous.x) || 1;
         lastGlow = {
-          x, y, born: now, tone: pulseTone++ % glowColors.length,
-          size: Math.max(46, Math.min(width * .18, 188)),
+          x, y, born: now, tone: .5,
+          size: Math.max(56, Math.min(width * .25, 202)),
           dx: direction * width * .09,
           dy: limit((y - previous.y) - 7, 27),
         };
-        trails.push(lastGlow);
+        trails = [...trails.slice(-5), lastGlow];
       }
     }
     force.x = limit((x - previous.x) * 3.2 + 19, 62);
@@ -285,7 +304,14 @@ export async function wordScene(frame) {
 
   function pointer(event) {
     const rect = stage.getBoundingClientRect();
-    return [event.clientX - rect.left, event.clientY - rect.top];
+    if (!footer) return [event.clientX - rect.left, event.clientY - rect.top];
+    const area = pointerArea.getBoundingClientRect();
+    const visibleTop = Math.max(0, area.top, document.querySelector("main").getBoundingClientRect().bottom);
+    const visibleBottom = Math.min(innerHeight, area.bottom);
+    const ratio = (value) => Math.min(1, Math.max(0, value));
+    const x = ratio((event.clientX - area.left) / area.width);
+    const y = ratio((event.clientY - visibleTop) / Math.max(1, visibleBottom - visibleTop));
+    return [width * (.10 + .80 * x), height * (.20 + .60 * y)];
   }
 
   function shiftOutline(x, y) {
@@ -293,12 +319,12 @@ export async function wordScene(frame) {
     frame.style.setProperty("--frame-y", `${y}px`);
   }
 
-  frame.addEventListener("pointermove", (event) => {
+  pointerArea.addEventListener("pointermove", (event) => {
     if (motion.matches || (event.pointerType !== "mouse" && !grabbed)) return;
     if (grabbed) shiftOutline(limit((event.clientX - grabbed.x) * .19, 20), limit((event.clientY - grabbed.y) * .18, 19));
     move(...pointer(event), event.pointerType === "mouse");
   });
-  frame.addEventListener("pointerdown", (event) => {
+  pointerArea.addEventListener("pointerdown", (event) => {
     if (motion.matches || !event.isPrimary || event.button !== 0) return;
     grabbed = footer ? null : { x: event.clientX, y: event.clientY };
     if (grabbed) frame.setPointerCapture(event.pointerId);
@@ -318,9 +344,9 @@ export async function wordScene(frame) {
     shiftOutline(0, 0);
     request();
   }
-  frame.addEventListener("pointerup", () => release(false));
-  frame.addEventListener("pointerleave", () => release(true));
-  frame.addEventListener("pointercancel", () => release(true));
+  pointerArea.addEventListener("pointerup", () => release(false));
+  pointerArea.addEventListener("pointerleave", () => release(true));
+  pointerArea.addEventListener("pointercancel", () => release(true));
 
   function clearHeroLight() {
     heroLit = false;

@@ -62,6 +62,7 @@ class PassengerIntegration(unittest.TestCase):
     def test_delivery_retry_and_validation(self):
         request_id = str(uuid.uuid4())
         payload = {
+            "name": "Анна", "company": "Учебная студия",
             "task": "Проверка аудита. Теряются заявки после отправки КП.",
             "contact": "visitor@example.test", "channel": "email",
             "roles": ["hunter", "lead"], "consent": "yes", "requestId": request_id,
@@ -86,6 +87,7 @@ class PassengerIntegration(unittest.TestCase):
 
     def test_parallel_duplicate_is_delivered_once(self):
         payload = {
+            "name": "Анна", "company": "Учебная студия",
             "task": "Проверка одновременной отправки заявки",
             "contact": "visitor@example.test", "channel": "email",
             "roles": [], "consent": "yes", "requestId": str(uuid.uuid4()),
@@ -103,7 +105,7 @@ class PassengerIntegration(unittest.TestCase):
         self.assertEqual(self.call("/sales")["headers"]["Location"], "/sales/")
         self.assertEqual(self.call("/assets/../server.py")["status"], 404)
         self.assertIn(b'value="hunter" checked', self.call("/audit/", query="role=hunter")["body"])
-        payload = urlencode({"task": "Проверка заявки с сайта", "contact": "@qa_visitor",
+        payload = urlencode({"name": "Анна", "company": "Учебная студия", "task": "Проверка заявки с сайта", "contact": "@qa_visitor",
                              "channel": "telegram", "role": "hunter", "consent": "yes"}).encode()
         result = self.call("/api/audit", "POST", payload, "application/x-www-form-urlencoded")
         self.assertEqual(result["status"], 200)
