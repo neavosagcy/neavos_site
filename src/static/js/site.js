@@ -3,7 +3,8 @@ import { wordScene, handsScene, staticFooterWord } from "./scenes.js";
 import { initDeal } from "./deal.js";
 import { initOffer } from "./offer.js";
 import { initAudit } from "./audit.js";
-import { initNavigation, initSectionMotion, initScrollShell } from "./motion.js";
+import { initHeroAtmosphere } from "./hero-atmosphere.js";
+import { initDisclosures, initNavigation, initSectionMotion, initScrollShell } from "./motion.js";
 
 const word = document.querySelector("[data-word-frame]");
 const hands = document.querySelector("[data-hands]");
@@ -14,12 +15,13 @@ const smooth = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-prefe
 let lenis;
 function syncScroll() {
   lenis?.destroy();
-  lenis = smooth.matches ? new Lenis({ autoRaf: true, lerp: .16 }) : null;
+  lenis = smooth.matches ? new Lenis({ autoRaf: true, lerp: .12, stopInertiaOnNavigate: true }) : null;
 }
 smooth.addEventListener("change", syncScroll);
 syncScroll();
 
 if (word) {
+  initHeroAtmosphere(word);
   wordScene(word).catch(() => {});
 }
 const footer = document.querySelector("[data-footer-mark]");
@@ -29,7 +31,9 @@ if (hands) handsScene(hands).catch(() => {});
 if (deal) initDeal(deal).catch(() => {});
 if (offer) initOffer(offer);
 if (audit) initAudit(audit);
-initNavigation(document.querySelector("[data-page-transition]"));
+initNavigation(document.querySelector("[data-page-transition]"), () => lenis?.reset());
+initDisclosures();
+if (window.ScrollTrigger && window.gsap) window.gsap.registerPlugin(window.ScrollTrigger);
 initSectionMotion();
 initScrollShell();
 

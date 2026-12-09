@@ -275,11 +275,7 @@ export async function wordScene(frame) {
 
   function move(x, y, mouse) {
     target = { x, y, mouse };
-    if (!footer) {
-      heroLit ||= mouse;
-      frame.style.setProperty("--light-x", `${x}px`);
-      frame.style.setProperty("--light-y", `${y}px`);
-    }
+    if (!footer) heroLit ||= mouse;
     position ||= { x, y };
     const previous = previousPoint || target;
     if (footer && width) {
@@ -348,15 +344,9 @@ export async function wordScene(frame) {
   pointerArea.addEventListener("pointerleave", () => release(true));
   pointerArea.addEventListener("pointercancel", () => release(true));
 
-  function clearHeroLight() {
-    heroLit = false;
-    frame.style.removeProperty("--light-x");
-    frame.style.removeProperty("--light-y");
-  }
-
   function reflectMotion() {
     if (motion.matches) {
-      clearHeroLight();
+      heroLit = false;
       frame.removeAttribute("tabindex");
       frame.removeAttribute("aria-label");
       release(true);
@@ -371,7 +361,7 @@ export async function wordScene(frame) {
     if (motion.matches) return;
     if (event.key === "Escape") {
       until = 0;
-      clearHeroLight();
+      heroLit = false;
       release(true);
       return;
     }
@@ -392,6 +382,12 @@ export async function wordScene(frame) {
 
 const handWidth = 500;
 const handHeight = 329;
+const handArtWidth = 1920;
+const handArtHeight = 459;
+const verticalInset = 12;
+// Set the ASCII grid in the reference artwork's coordinates. The scene uses one responsive scale.
+const glyphScaleX = handArtWidth / (2 * handWidth);
+const glyphScaleY = handArtHeight / (handHeight + 2 * verticalInset);
 const glyphSize = 6.05;
 const glyphStep = glyphSize * .6;
 const lineStep = 7.65;
@@ -431,10 +427,12 @@ function shiftHandGlyphs(row, y, phase) {
   }).join("");
 }
 
-function handLayer(hand, scaleX, scaleY, phase) {
+function handLayer(hand, scale, phase) {
   const canvas = document.createElement("canvas");
   const ctx = surface(canvas);
   if (!ctx) return null;
+  const scaleX = glyphScaleX * scale;
+  const scaleY = glyphScaleY * scale;
   canvas.width = Math.ceil((handWidth + cuffWidth) * scaleX);
   canvas.height = Math.ceil(handHeight * scaleY);
   ctx.scale(scaleX, scaleY);
@@ -461,14 +459,17 @@ export async function handsScene(scene) {
   if (!ctx) return;
   await document.fonts.load("400 12px JetBrains");
   const hands = ["left", "right"].map((name, side) => {
-    const rows = scene.querySelector(`[data-${name}-hand]`).textContent.split("\n");
-    const columns = Math.max(...rows.map((row) => row.trimEnd().length));
-    // Keep extra wrist artwork outside the viewport so it slides in during contact.
-    const left = side ? 2 * handWidth - columns * glyphStep : -cuffWidth;
+    const rows = scene.querySelector(`[data-${name}-hand]`).textContent.split("\n").map((row) => row.trimEnd());
+    const columns = Math.max(...rows.map((row) => row.length));
     const tip = handTip(rows, side);
+    const right = Boolean(side);
+    const start = right ? 2 * handWidth - columns * glyphStep : 0;
     return {
-      left, right: Boolean(side), tip: { x: left + (side ? 0 : cuffWidth) + tip.x, y: tip.y },
-      rows: rows.map((row) => extendCuff(row.trimEnd(), side, columns)),
+      left: (right ? start : -cuffWidth) * glyphScaleX,
+      right,
+      tip: { x: (start + tip.x) * glyphScaleX, y: tip.y * glyphScaleY },
+      // The short continuation stays outside the frame until the wrists move for contact.
+      rows: rows.map((row) => extendCuff(row, right, columns)),
     };
   });
   const meet = {
@@ -476,8 +477,8 @@ export async function handsScene(scene) {
     y: (hands[0].tip.y + hands[1].tip.y) / 2,
   };
   let width, height, scale, lastPaint = 0;
-  let scaleX, scaleY, texturePhase;
-  const verticalInset = 12;
+  let artScale, texturePhase;
+  const top = verticalInset * glyphScaleY;
   let hover = false, focus = false, contact = 0;
   const request = frames(art, (time) => {
     if (!scale) return false;
@@ -495,8 +496,8 @@ export async function handsScene(scene) {
       for (const hand of hands) {
         hand.layer = texturePhase >= 0 && phase >= 0 && (texturePhase + 1) % handPhases === phase
           ? hand.nextLayer
-          : handLayer(hand, scaleX * scale, scaleY * scale, phase);
-        hand.nextLayer = reduced ? null : handLayer(hand, scaleX * scale, scaleY * scale, nextPhase);
+          : handLayer(hand, artScale * scale, phase);
+        hand.nextLayer = reduced ? null : handLayer(hand, artScale * scale, nextPhase);
       }
       texturePhase = phase;
     }
@@ -506,10 +507,10 @@ export async function handsScene(scene) {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (const { tip, left, layer, nextLayer } of hands) {
-      const px = (left + (meet.x - tip.x) * contact) * scaleX;
-      const idle = reduced ? 0 : Math.sin(time / 1550 + (left < 0 ? 0 : 1.2)) * 3 * (1 - contact);
-      const py = (verticalInset + (meet.y - tip.y) * contact + idle) * scaleY;
+    for (const { tip, left, right, layer, nextLayer } of hands) {
+      const px = (left + (meet.x - tip.x) * contact) * artScale;
+      const idle = reduced ? 0 : Math.sin(time / 1550 + (right ? 1.2 : 0)) * 3 * glyphScaleY * (1 - contact);
+      const py = (top + (meet.y - tip.y) * contact + idle) * artScale;
       const x = Math.round(px * scale);
       const y = Math.round(py * scale);
       if (layer) {
@@ -537,9 +538,9 @@ export async function handsScene(scene) {
       ctx.fillStyle = wash;
       ctx.fillRect(0, 0, width, height);
       if (contact > .78) {
-        const x = meet.x * scaleX;
-        const y = (verticalInset + meet.y) * scaleY;
-        const radius = Math.max(12, 49 * Math.min(scaleX, scaleY));
+        const x = meet.x * artScale;
+        const y = (top + meet.y) * artScale;
+        const radius = Math.max(12, 49 * glyphScaleY * artScale);
         const spark = ctx.createRadialGradient(x, y, 0, x, y, radius);
         spark.addColorStop(0, "#edffca");
         spark.addColorStop(.31, "#b8ee75");
@@ -577,85 +578,8 @@ export async function handsScene(scene) {
     ({ width, height } = art.getBoundingClientRect());
     if (width < 2 || height < 2) return;
     scale = fit(canvas, width, height);
-    scaleX = width / (2 * handWidth);
-    scaleY = height / (handHeight + 2 * verticalInset);
+    artScale = width / handArtWidth;
     texturePhase = undefined;
     request();
   }).observe(art);
-}
-
-export function dealConnector(stage) {
-  const canvas = stage.querySelector("canvas");
-  const ctx = surface(canvas);
-  const fallback = stage.querySelector(".connector-still");
-  const lines = Array.from({ length: 3 }, () => fallback.appendChild(document.createElement("i")));
-  const buyer = stage.querySelector("[data-buyer]");
-  const field = stage.querySelector("[data-field]");
-  let points = [], width, height, scale, changed = 0;
-  const request = frames(stage, (time) => {
-    if (!ctx || !points.length) return false;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    ctx.beginPath();
-    ctx.strokeStyle = "#bd4b0d";
-    ctx.lineWidth = 1.35;
-    ctx.setLineDash([4, 4]);
-    points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-    ctx.stroke();
-    ctx.setLineDash([]);
-    for (const [x, y] of [points[0], points.at(-1)]) {
-      ctx.fillStyle = "#bd4b0d";
-      ctx.fillRect(x - 2, y - 2, 4, 4);
-    }
-    const progress = (time - changed) / 520;
-    if (!motion.matches && progress >= 0 && progress < 1) {
-      const segments = points.slice(1).map(([x, y], index) => Math.hypot(x - points[index][0], y - points[index][1]));
-      let remaining = progress * segments.reduce((total, segment) => total + segment, 0);
-      const segment = segments.findIndex((length) => {
-        if (remaining <= length) return true;
-        remaining -= length;
-        return false;
-      });
-      if (segment >= 0 && segments[segment] > 0) {
-        const [x, y] = points[segment], [nextX, nextY] = points[segment + 1];
-        const fraction = remaining / segments[segment];
-        ctx.fillStyle = "#d15a19";
-        ctx.beginPath();
-        ctx.arc(x + (nextX - x) * fraction, y + (nextY - y) * fraction, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    stage.classList.add("is-drawn");
-    return !motion.matches && progress < 1;
-  });
-  const locate = () => {
-    const area = stage.getBoundingClientRect();
-    const start = buyer.getBoundingClientRect();
-    const end = field.getBoundingClientRect();
-    width = area.width;
-    height = area.height;
-    const startX = start.right - area.left;
-    const startY = (start.top + start.height / 2) - area.top;
-    const endY = (end.top + end.height / 2) - area.top;
-    const stacked = end.top > start.bottom && end.left < start.right;
-    const endX = (stacked ? end.right : end.left) - area.left;
-    const middle = stacked ? width - 6 : (startX + endX) / 2;
-    points = [[startX, startY], [middle, startY], [middle, endY], [endX, endY]];
-    if (ctx) scale = fit(canvas, width, height);
-    lines.forEach((line, index) => {
-      const [x, y] = points[index], [nextX, nextY] = points[index + 1];
-      line.classList.toggle("vertical", index === 1);
-      Object.assign(line.style, {
-        left: `${Math.min(x, nextX)}px`, top: `${Math.min(y, nextY)}px`,
-        width: `${Math.abs(nextX - x)}px`, height: `${Math.abs(nextY - y)}px`,
-      });
-    });
-    request();
-  };
-  const observer = new ResizeObserver(locate);
-  for (const target of [stage, buyer, field]) observer.observe(target);
-  return (animate = true) => {
-    if (animate) changed = performance.now();
-    locate();
-  };
 }

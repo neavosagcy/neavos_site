@@ -10,26 +10,42 @@
         <button type="button" data-branch="complex" aria-pressed="false">Сложная заявка</button>
       </div>
       <div class="editor-stage">
-        <div class="chat-panel" data-lenis-prevent role="region" aria-labelledby="chat-title">
+        <div class="chat-panel" role="region" aria-labelledby="chat-title">
           <h3 class="meta" id="chat-title">Переписка</h3>
-          <div class="message buyer" data-buyer>
-            <p class="meta">Покупатель</p><p data-buyer-text>Привет! Мы с подругой хотим на керамику в эту субботу. Ни разу не пробовали, нам подойдёт?</p>
-          </div>
-          <div class="message agent">
-            <p class="meta">ИИ-отдел</p><p data-agent-text>Да, есть занятие для начинающих. Мастер помогает на каждом этапе. Удобнее до обеда или ближе к вечеру?</p>
+          <div class="deal-window">
+            <div data-deal-slide>
+              <div class="message buyer" data-buyer>
+                <p class="meta">Покупатель</p><p data-buyer-text>Привет! Мы с подругой хотим на керамику в эту субботу. Ни разу не пробовали, нам подойдёт?</p>
+              </div>
+              <div class="message agent">
+                <p class="meta">ИИ-отдел</p><p data-agent-text>Да, есть занятие для начинающих. Мастер помогает на каждом этапе. Удобнее до обеда или ближе к вечеру?</p>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="crm-panel" data-lenis-prevent role="region" aria-labelledby="crm-title">
+        <div class="crm-panel" role="region" aria-labelledby="crm-title">
           <h3 class="meta" id="crm-title">Карточка CRM <span>№ 024</span></h3>
-          <dl class="crm-fields">
-            <div><dt>Канал</dt><dd>Чат на сайте</dd></div>
-            <div data-field><dt>Запрос</dt><dd>Два новичка, суббота</dd></div>
-            <div data-detail hidden><dt></dt><dd></dd></div>
-          </dl>
-          <p class="crm-event" data-event hidden></p>
+          <div class="deal-window">
+            <div data-deal-slide>
+              <dl class="crm-fields">
+                <div><dt>Канал</dt><dd>Чат на сайте</dd></div>
+                <div data-field><dt>Запрос</dt><dd>Два новичка, суббота</dd></div>
+                <div data-detail hidden><dt></dt><dd></dd></div>
+              </dl>
+              <p class="crm-event" data-event hidden></p>
+            </div>
+          </div>
         </div>
-        <div class="connector-still" aria-hidden="true"></div>
-        <canvas class="connector" aria-hidden="true"></canvas>
+        <svg class="connector" aria-hidden="true">
+          <path class="connector-route"/>
+          <rect class="connector-start" width="4" height="4"/>
+          <rect class="connector-end" width="4" height="4"/>
+          <g class="connector-signal">
+            <path class="connector-trail"/>
+            <circle class="connector-pulse" r="3.75"/>
+          </g>
+          <circle class="connector-arrival" r="4"/>
+        </svg>
       </div>
       <div class="editor-bottom" data-interactive hidden>
         <button type="button" class="editor-prev" data-prev>Назад</button>

@@ -2,10 +2,11 @@
   <div class="page-trail"><a href="/">Главная</a><span aria-hidden="true">/</span><span>Аудит</span></div>
   <div class="audit-grid">
     <div class="audit-intro">
-      <h1 id="audit-title">Разобрать<br> <span>мою воронку</span></h1>
-      <p>На аудите разберём одну из ваших заявок: выясним, где остановилась сделка и что можно изменить в работе ИИ и команды.</p>
+      <h1 id="audit-title">Обсудим вашу задачу за <span>30 минут</span></h1>
+      <p>Напишем вам в выбранном канале, ответим на вопросы и договоримся о времени встречи. Также можно написать напрямую основателю агентства.</p>
       <div class="audit-direct">
-        <a class="button audit-telegram" href="https://t.me/nagornykhcorporation" target="_blank" rel="noopener noreferrer">Написать основателю</a>
+        <a class="button audit-telegram" href="https://t.me/nagornykhcorporation" target="_blank" rel="noopener noreferrer" aria-describedby="founder-reply">Написать в Telegram ↗</a>
+        <p id="founder-reply">Отвечаю лично, обычно в течение 1–2 часов.</p>
       </div>
     </div>
     <div class="audit-panel">
@@ -15,8 +16,8 @@
           <div><label for="company">Компания <span>(необязательно)</span></label><input id="company" name="company" value="$company" autocomplete="organization" maxlength="160"></div>
         </div>
         <label for="task">Опишите вашу задачу</label>
-        <p class="field-help" id="task-help">Опишите случай без личных данных и переписки клиентов.</p>
-        <textarea id="task" name="task" required minlength="10" maxlength="4000" rows="3" aria-describedby="task-help" placeholder="Например, покупатели перестают отвечать после расчёта">$task</textarea>
+        <p class="field-help" id="task-help">Без личных данных и переписки клиентов.</p>
+        <textarea id="task" name="task" required minlength="10" maxlength="4000" rows="3" aria-describedby="task-help" placeholder="Например, клиенты молчат после расчёта">$task</textarea>
         <div class="form-pair">
           <div><label for="channel">Канал ответа</label><select id="channel" name="channel" required>$channel_options</select></div>
           <div><label for="contact" data-contact-label>Ваш контакт</label><input id="contact" name="contact" value="$contact" required maxlength="254" aria-describedby="contact-help"><p id="contact-help" class="field-help" data-contact-help>Сначала выберите канал.</p></div>

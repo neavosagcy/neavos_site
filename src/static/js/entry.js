@@ -7,7 +7,8 @@
   } catch {
     // The homepage intro can still play when storage is disabled.
   }
-  if (incoming?.path === location.pathname && Date.now() - incoming.at < 6500) {
+  const destination = `${location.pathname}${location.search}${location.hash}`;
+  if (incoming?.path === destination && Date.now() - incoming.at < 30000) {
     document.documentElement.dataset.entry = incoming.variant;
   } else if (location.pathname === "/" && !location.hash &&
     performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {

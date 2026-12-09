@@ -2,7 +2,7 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const routes = new Set(["/", "/sales/", "/agency/", "/audit/"]);
 const variants = ["slide", "focus", "bands", "outline"];
 
-export function initNavigation(overlay) {
+export function initNavigation(overlay, stopScroll) {
   const page = document.documentElement;
   let leaving = false;
   let timer = 0;
@@ -21,22 +21,37 @@ export function initNavigation(overlay) {
     document.querySelector("[data-closing-cta]")?.removeAttribute("data-pressed");
   }
 
+  function finish() {
+    if (go) {
+      const navigate = go;
+      go = null;
+      clearTimeout(timer);
+      navigate();
+    } else if (!leaving) {
+      clear();
+    }
+  }
+
+  overlay.addEventListener("animationend", ({ target }) => {
+    if (target === overlay) finish();
+  });
+
   if (page.dataset.entry) {
     overlay.dataset.variant = page.dataset.entry;
     const intro = page.dataset.entry === "intro";
     overlay.dataset.phase = intro ? "intro" : "arrive";
     overlay.hidden = false;
-    timer = setTimeout(clear, intro ? 2370 : 1070);
+    timer = setTimeout(clear, intro ? 2450 : 1770);
   }
 
   function start(destination, link) {
     if (leaving) return;
+    stopScroll();
     let variant;
     try {
       const cursor = Number(sessionStorage.getItem("neavos:motion-index")) || 0;
       variant = variants[cursor % variants.length];
       sessionStorage.setItem("neavos:motion-index", String((cursor + 1) % variants.length));
-      sessionStorage.setItem("neavos:entry", JSON.stringify({ path: destination.pathname, at: Date.now(), variant }));
     } catch {
       location.assign(destination.href);
       return;
@@ -44,14 +59,22 @@ export function initNavigation(overlay) {
     clearTimeout(timer);
     delete page.dataset.entry;
     leaving = true;
-    go = () => location.assign(destination.href);
-    const closing = link.hasAttribute("data-closing-cta");
+    go = () => {
+      try {
+        const path = `${destination.pathname}${destination.search}${destination.hash}`;
+        sessionStorage.setItem("neavos:entry", JSON.stringify({ path, at: Date.now(), variant }));
+      } catch {
+        // Continue with the regular document navigation when storage is disabled.
+      }
+      location.assign(destination.href);
+    };
+    const closing = link?.hasAttribute("data-closing-cta") ?? false;
     if (closing) link.dataset.pressed = "";
     overlay.dataset.variant = variant;
     overlay.dataset.phase = "depart";
     overlay.hidden = false;
     overlay.classList.toggle("after-press", closing);
-    timer = setTimeout(go, closing ? 545 : 440);
+    timer = setTimeout(finish, closing ? 1080 : 975);
   }
 
   if (routes.has(location.pathname)) {
@@ -60,20 +83,91 @@ export function initNavigation(overlay) {
       const link = event.target.closest("a[href]");
       if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
       const destination = new URL(link.href, location.href);
-      if (destination.origin !== location.origin || !routes.has(destination.pathname) ||
-          (destination.pathname === location.pathname && destination.search === location.search)) return;
+      if (destination.origin !== location.origin || !routes.has(destination.pathname)) return;
+      if (destination.pathname === location.pathname && destination.search === location.search) {
+        if (destination.hash && !link.matches(".skip")) {
+          stopScroll();
+          page.dataset.anchorScroll = "";
+          requestAnimationFrame(() => { delete page.dataset.anchorScroll; });
+        }
+        return;
+      }
       event.preventDefault();
       start(destination, link);
     });
+    document.querySelector("[data-offer]")?.addEventListener("submit", (event) => {
+      if (event.defaultPrevented || reduce.matches) return;
+      event.preventDefault();
+      const form = event.currentTarget;
+      const destination = new URL(form.action);
+      destination.search = new URLSearchParams(new FormData(form));
+      start(destination);
+    });
   }
+  addEventListener("popstate", stopScroll);
+  addEventListener("pagehide", () => clearTimeout(timer));
   addEventListener("pageshow", ({ persisted }) => { if (persisted) clear(); });
   addEventListener("keydown", (event) => {
     if (event.key === "Escape" && overlay.dataset.phase === "intro") clear();
   });
   reduce.addEventListener("change", () => {
     if (!reduce.matches) return;
-    if (go) go();
+    if (go) finish();
     clear();
+  });
+}
+
+export function initDisclosures() {
+  const gsap = window.gsap;
+  if (!gsap) return;
+  const disclosures = [...document.querySelectorAll("[data-disclosure]")].map((details) => {
+    const summary = details.querySelector("summary");
+    const body = details.querySelector(".disclosure-body");
+    let expanded = details.open;
+    let tween;
+
+    function finish() {
+      details.open = expanded;
+      body.style.removeProperty("height");
+      delete body.dataset.sliding;
+    }
+
+    function setExpanded(next) {
+      if (next === expanded) return;
+      const start = details.open ? body.getBoundingClientRect().height : 0;
+      tween?.kill();
+      expanded = next;
+      if (!expanded && body.contains(document.activeElement)) summary.focus({ preventScroll: true });
+      body.inert = !expanded;
+      summary.setAttribute("aria-expanded", String(expanded));
+      if (reduce.matches) {
+        finish();
+        return;
+      }
+      details.open = true;
+      body.dataset.sliding = "";
+      tween = gsap.fromTo(body, { height: start }, {
+        height: expanded ? body.firstElementChild.getBoundingClientRect().height : 0,
+        duration: .43, ease: "power3.inOut", onComplete: finish,
+      });
+    }
+
+    summary.setAttribute("aria-expanded", String(expanded));
+    summary.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (!expanded && details.matches(".insight-case")) {
+        for (const other of disclosures) {
+          if (other.details !== details && other.details.parentElement === details.parentElement) other.setExpanded(false);
+        }
+      }
+      setExpanded(!expanded);
+    });
+
+    return { details, setExpanded, settle: () => { tween?.kill(); finish(); } };
+  });
+
+  reduce.addEventListener("change", () => {
+    if (reduce.matches) disclosures.forEach(({ settle }) => settle());
   });
 }
 
@@ -113,9 +207,12 @@ function initProcessRoute(process) {
   let frame = 0;
   let currentY = null;
   let goalY = 0;
+  let routeHeight = 0;
+  let trigger;
 
   function layout() {
     const bounds = route.getBoundingClientRect();
+    routeHeight = bounds.height;
     const narrow = matchMedia("(max-width: 700px)").matches;
     stations = rows.map((row) => {
       const stop = row.querySelector(".chapter-stop").getBoundingClientRect();
@@ -156,7 +253,8 @@ function initProcessRoute(process) {
     length = finish.distance;
     route.dataset.animated = "";
     currentY = null;
-    update();
+    if (trigger) trigger.refresh();
+    else update();
   }
 
   function draw() {
@@ -185,35 +283,91 @@ function initProcessRoute(process) {
     if (!reduce.matches && Math.abs(goalY - currentY) > .3) frame = requestAnimationFrame(draw);
   }
 
-  function update() {
-    const rect = route.getBoundingClientRect();
-    const reader = innerHeight * (innerWidth <= 700 ? .60 : .55);
-    goalY = Math.max(0, Math.min(rect.height, reader - rect.top));
+  const reader = () => innerWidth <= 700 ? "60%" : "55%";
+  function update(scrollTrigger) {
+    const position = scrollTrigger?.progress === undefined
+      ? innerHeight * parseFloat(reader()) / 100 - route.getBoundingClientRect().top
+      : scrollTrigger.progress * routeHeight;
+    goalY = Math.max(0, Math.min(routeHeight, position));
     if (!frame) frame = requestAnimationFrame(draw);
   }
-  new ResizeObserver(layout).observe(route);
-  addEventListener("scroll", update, { passive: true });
-  addEventListener("resize", layout);
-  reduce.addEventListener("change", update);
+  trigger = window.ScrollTrigger?.create({
+    trigger: route, start: () => `top ${reader()}`, end: () => `bottom ${reader()}`,
+    onUpdate: update, onRefresh: update,
+  });
+  const observer = new ResizeObserver((entries) => {
+    if (entries.some(({ target }) => target === route)) layout();
+    else trigger?.refresh();
+  });
+  observer.observe(route);
+  // The deal loads asynchronously and can move the process without resizing the track.
+  if (trigger) observer.observe(process.closest("main"));
+  if (!trigger) addEventListener("scroll", update, { passive: true });
+  reduce.addEventListener("change", () => update(trigger));
 }
 
 export function initScrollShell() {
   const header = document.querySelector(".header");
   const main = document.querySelector("main");
   const footer = document.querySelector(".footer-reveal");
-  let previous = scrollY;
-  let headerAnchor = previous;
+  const finalAnchor = document.getElementById("final");
+  let previous = Math.max(0, scrollY);
+  let headerHeight = header.offsetHeight;
+  let upwardDistance = 0;
+  let revealed = false;
   let scrollTime = 0;
   let frame = 0;
   let drift = 0;
   let wanted = 0;
   header.classList.add("motion-header");
-  header.toggleAttribute("data-floating", scrollY >= header.offsetHeight);
 
+  function updateHeader(current, delta) {
+    const docked = current >= headerHeight;
+    const threshold = innerWidth <= 700 ? 112 : 148;
+    // Re-aligning a deep link after layout changes is not an upward scroll gesture.
+    const atFinal = location.hash === "#final" && Math.abs(finalAnchor.getBoundingClientRect().top) <= 1;
+    if (current <= 1 || delta > .5 || atFinal) {
+      upwardDistance = 0;
+      revealed = false;
+    } else if (delta < 0 && docked && !revealed) {
+      upwardDistance -= delta;
+      revealed = upwardDistance >= threshold;
+    }
+    header.toggleAttribute("data-floating", docked);
+    header.toggleAttribute("data-revealed", revealed);
+    if (docked) header.style.removeProperty("--header-correction");
+    else header.style.setProperty("--header-correction", `${current}px`);
+  }
+
+  updateHeader(previous, 0);
+  new ResizeObserver(() => {
+    headerHeight = header.offsetHeight;
+    updateHeader(Math.max(0, scrollY), 0);
+  }).observe(header);
+  addEventListener("pageshow", ({ persisted }) => {
+    if (!persisted) return;
+    previous = Math.max(0, scrollY);
+    upwardDistance = 0;
+    revealed = false;
+    header.querySelector(".mobile-nav").open = false;
+    updateHeader(previous, 0);
+  });
+
+  if (footer) {
+    new ResizeObserver(() => {
+      // Let a tall footer reveal from its top, then scroll through the remaining content.
+      footer.style.setProperty("--footer-height", `${footer.getBoundingClientRect().height}px`);
+      footer.setAttribute("data-curtain", "");
+    }).observe(footer, { box: "border-box" });
+  }
   footer?.addEventListener("focusin", ({ target }) => {
     if (getComputedStyle(footer).position !== "sticky") return;
     if (main.getBoundingClientRect().bottom > target.getBoundingClientRect().top) {
-      scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      if (target.matches("[data-closing-cta]")) {
+        finalAnchor.scrollIntoView({ block: "start", behavior: "instant" });
+      } else {
+        scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      }
     }
   });
 
@@ -233,14 +387,7 @@ export function initScrollShell() {
     const current = Math.max(0, scrollY);
     const delta = current - previous;
     previous = current;
-    header.toggleAttribute("data-floating", current >= header.offsetHeight);
-    if (current < header.offsetHeight || current < headerAnchor - 65) {
-      header.removeAttribute("data-away");
-      headerAnchor = current;
-    } else if (current > headerAnchor + 13) {
-      header.setAttribute("data-away", "");
-      headerAnchor = current;
-    }
+    updateHeader(current, delta);
     if (!footer || reduce.matches || main.getBoundingClientRect().bottom > innerHeight + 55) return;
     wanted = Math.max(-9, Math.min(14, delta * .56));
     scrollTime = performance.now();

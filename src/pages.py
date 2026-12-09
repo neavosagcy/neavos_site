@@ -68,7 +68,8 @@ def role_rows():
         )
         rows.append(f'<div class="role" id="module-{role["id"]}">{heading}<p class="role-unit">'
                     f'{rubles(role["setup"])} / {rubles(role["monthly"])} в мес.</p>'
-                    f'<details class="role-details"><summary>Подробнее</summary><dl>{details}</dl></details></div>')
+                    f'<details class="role-details" data-disclosure><summary>Подробнее</summary>'
+                    f'<div class="disclosure-body"><dl>{details}</dl></div></details></div>')
     return "".join(rows)
 
 
@@ -126,19 +127,23 @@ def static_pages():
         for role in ADDONS
     )
     base_setup, base_monthly = CATALOG[0]["setup"], CATALOG[0]["monthly"]
-    # The initial calculator example uses four sales at 15,000 ₽ margin.
-    base_net = 60000 - base_monthly
+    # Four sales at 50% margin in the illustrative calculator scenario.
+    example_ticket = 45000
+    example_revenue = 4 * example_ticket
+    base_net = example_revenue // 2 - base_monthly
     base_payback = f"{base_setup / base_net:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     return {
         "/": shell("/", "neavos",
                    "Проектируем систему продаж и внедряем ИИ-отдел. Пройдите учебную сделку и запишитесь на разбор воронки.",
                    component("home", demo=demo(), overview_lanes=home_lanes)),
         "/sales/": shell("/sales/", "ИИ-отдел продаж — neavos",
-                         "Как работает ИИ-отдел продаж neavos. Пример очереди сделок в CRM, состав, стоимость и расчёт эффекта.",
+                         "Как ИИ-отдел neavos ведёт заявки и передаёт сделки менеджерам. Состав, цены и расчёт окупаемости.",
                          component("sales", roles=role_rows(),
                                    base_setup=base_setup, base_monthly=base_monthly,
                                    base_setup_label=rubles(base_setup), base_monthly_label=rubles(base_monthly),
-                                   base_net_label=rubles(base_net), base_payback_label=base_payback + " мес.")),
+                                   example_ticket=example_ticket, example_ticket_label=rubles(example_ticket),
+                                   example_revenue_label=rubles(example_revenue), base_net_label=rubles(base_net),
+                                   base_payback_label=base_payback + " мес.")),
         "/agency/": shell("/agency/", "О нас — neavos", "Как neavos проектирует системы продаж и помогает ИИ и менеджерам работать в одной воронке.",
                           component("agency")),
         "/audit/": audit_page(), "/privacy/": legal_page("privacy"),

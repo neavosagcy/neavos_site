@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ["--enable-unsafe-swiftshader"] });
 const url = process.env.QA_URL || "http://127.0.0.1:4173";
 const output = resolve(process.env.QA_OUTPUT || fileURLToPath(new URL("../qa/", import.meta.url)));
 const mail = process.env.QA_SMTP_DIR || "/tmp/neavos-web-mail";
@@ -29,6 +29,55 @@ const visible = async (locator) => { await locator.waitFor({state:"visible", tim
 const canvasSignature = (page, selector) => page.locator(selector).evaluate(node => node.toDataURL());
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const paths = ["/", "/sales/", "/agency/", "/audit/", "/privacy/"];
+const auditCta = "Разобрать мою воронку";
+const auditHeading = "Обсудим вашу задачу за 30 минут";
+const scroll = (page, top) => page.evaluate(async top => {
+  scrollTo({top, behavior:"instant"});
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}, top);
+const connector = page => page.locator(".connector-route[d]");
+const connectorAligned = () => {
+  const stage = document.querySelector(".editor-stage").getBoundingClientRect();
+  const buyer = document.querySelector("[data-buyer]").getBoundingClientRect();
+  const field = document.querySelector("[data-field]").getBoundingClientRect();
+  const path = document.querySelector(".connector-route");
+  const first = path.getPointAtLength(0);
+  const last = path.getPointAtLength(path.getTotalLength());
+  return Math.abs(first.x - (buyer.right - stage.left)) < 1 &&
+    Math.abs(first.y - (buyer.top + buyer.height / 2 - stage.top)) < 1 &&
+    Math.abs(last.x - ((field.left < buyer.right ? field.right : field.left) - stage.left)) < 1 &&
+    Math.abs(last.y - (field.top + field.height / 2 - stage.top)) < 1;
+};
+async function checkSignal(page) {
+  const report = await page.locator(".connector").evaluate(svg => new Promise(resolve => {
+    const route = svg.querySelector(".connector-route");
+    const trail = svg.querySelector(".connector-trail");
+    const signal = svg.querySelector(".connector-signal");
+    const pulse = svg.querySelector(".connector-pulse");
+    const arrival = svg.querySelector(".connector-arrival");
+    const deadline = performance.now() + 3200;
+    const progress = [];
+    let error = 0;
+    function sample() {
+      if (Number(getComputedStyle(signal).opacity) > .1) {
+        const tail = parseFloat(trail.getAttribute("stroke-dasharray"));
+        const distance = tail - Number(trail.getAttribute("stroke-dashoffset"));
+        const point = route.getPointAtLength(distance);
+        progress.push(distance / route.getTotalLength());
+        error = Math.max(error, Math.hypot(point.x - pulse.cx.baseVal.value, point.y - pulse.cy.baseVal.value));
+      }
+      if (Number(getComputedStyle(arrival).opacity) > .1 || performance.now() > deadline) {
+        resolve({progress, error, reached: Number(getComputedStyle(arrival).opacity) > .1});
+      } else {
+        requestAnimationFrame(sample);
+      }
+    }
+    sample();
+  }));
+  assert(report.progress.length >= 3 && report.progress[0] < .6 && report.progress.at(-1) > .98 && report.reached);
+  assert(report.progress.every((progress, index) => !index || progress >= report.progress[index - 1] - .005));
+  assert(report.error < .75, `Pulse leaves SVG route by ${report.error}px`);
+}
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -45,10 +94,14 @@ try {
   await screenshot(page, "intro-color");
   await intro.waitFor({state:"hidden"});
   await visible(page.locator(".word-frame .word-stage.is-drawn canvas"));
+  await visible(page.locator(".hero-atmosphere canvas"));
   await delay(800);
   const openingHeader = page.locator(".header");
-  assert.equal(await openingHeader.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(255, 255, 255)");
-  const cta = page.getByRole("link", { name: "Разобрать мою воронку" }).first();
+  assert.equal(await openingHeader.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
+  assert.equal(await openingHeader.locator(".brand").innerText(), "neavos");
+  assert.equal(await page.locator(".hero-copy > p").count(), 0);
+  assert.equal(await page.locator(".word-frame").evaluate(node => getComputedStyle(node).backgroundImage), "none");
+  const cta = page.getByRole("link", { name: auditCta }).first();
   assert.equal(await page.title(), "neavos");
   assert.deepEqual(await page.locator('footer nav[aria-label="Соцсети"] a').allTextContents(), ["YouTube", "Telegram"]);
   assert.equal(await page.locator('footer a[href="https://t.me/nagornykhcorporation"]').count(), 0);
@@ -73,23 +126,47 @@ try {
   await page.mouse.move(2, 2);
   await delay(400);
   assert.notEqual(await canvasSignature(page, ".word-frame .word-stage canvas"), resting);
-  assert(await page.locator(".word-frame").evaluate(node => node.style.getPropertyValue("--light-x")));
-  const outline = page.locator(".word-outline");
   const frame = page.locator(".word-frame");
+  await frame.evaluate(node => {
+    document.addEventListener("keydown", () => { node.dataset.qaShift = node.style.getPropertyValue("--frame-x"); }, {once:true});
+  });
   await frame.focus();
   await page.keyboard.press("ArrowRight");
-  await delay(180);
-  assert.notEqual(await outline.evaluate(node => getComputedStyle(node).transform), "matrix(1, 0, 0, 1, 0, 0)");
-  await page.locator("body").click({position:{x:1,y:1}});
-  await page.mouse.move(wordBox.x + wordBox.width * .55, wordBox.y + wordBox.height * .55);
+  assert.equal(await frame.getAttribute("data-qa-shift"), "13px");
+  await page.mouse.click(1, 1);
+  const dragBox = await frame.boundingBox();
+  await page.mouse.move(dragBox.x + dragBox.width * .55, dragBox.y + dragBox.height * .55);
   await page.mouse.down();
-  await page.mouse.move(wordBox.x + wordBox.width * .62, wordBox.y + wordBox.height * .60);
-  await delay(120);
-  assert.notEqual(await outline.evaluate(node => getComputedStyle(node).transform), "matrix(1, 0, 0, 1, 0, 0)");
+  await page.mouse.move(dragBox.x + dragBox.width * .62, dragBox.y + dragBox.height * .60);
+  await page.waitForFunction(() => parseFloat(document.querySelector(".word-frame").style.getPropertyValue("--frame-x")) > 1);
   await page.mouse.up();
+
+  await page.mouse.wheel(0, 110);
+  await page.waitForFunction(() => window.scrollY > 100 && !document.documentElement.classList.contains("lenis-smooth") &&
+    document.querySelector(".header").getBoundingClientRect().bottom < 1);
+  await scroll(page, 630);
+  await scroll(page, 568);
+  assert.equal(await openingHeader.getAttribute("data-revealed"), null);
+  await scroll(page, 504);
+  assert.equal(await openingHeader.getAttribute("data-revealed"), null);
+  await scroll(page, 468);
+  await page.waitForFunction(() => document.querySelector(".header[data-revealed]")?.getBoundingClientRect().top > -2);
+  await scroll(page, 510);
+  await page.waitForFunction(() => document.querySelector(".header").getBoundingClientRect().bottom < 1);
 
   const homeDeal = page.locator("[data-deal][data-ready]");
   await visible(homeDeal);
+  await connector(page).waitFor({state:"attached"});
+  await page.waitForFunction(connectorAligned);
+  const restingPath = await connector(page).getAttribute("d");
+  await scroll(page, 620);
+  await scroll(page, 535);
+  assert.equal(await connector(page).getAttribute("d"), restingPath);
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.waitForFunction(connectorAligned);
+  assert.notEqual(await connector(page).getAttribute("d"), restingPath);
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.waitForFunction(connectorAligned);
   assert.equal(await page.getByRole("link", {name:"Посмотреть сделку"}).count(), 0);
   assert.equal(await page.locator("a .diagonal, button .diagonal").count(), 0);
   assert(await page.evaluate(() => Boolean(window.gsap && window.lenisVersion)));
@@ -100,11 +177,35 @@ try {
   await forward.scrollIntoViewIfNeeded();
   const nextBefore = await forward.boundingBox();
   const scrollBefore = await page.evaluate(() => scrollY);
-  await forward.click();
+  const startSlide = async (control) => control.evaluate(node => {
+    node.click();
+    const deal = node.closest("[data-deal]");
+    const snapshots = [...deal.querySelectorAll(".deal-outgoing")];
+    return {
+      offset: window.gsap.getProperty(deal.querySelector("[data-deal-slide]"), "x"),
+      hiddenSnapshots: snapshots.filter(slide => slide.inert && slide.getAttribute("aria-hidden") === "true").length,
+    };
+  });
+  const forwardSlide = await startSlide(forward);
+  assert(forwardSlide.offset > 0);
+  assert.equal(forwardSlide.hiddenSnapshots, 2);
   assert.match(await homeDeal.locator("[data-step-label]").innerText(), /02 \/ 05/);
+  await checkSignal(page);
+  await page.waitForFunction(connectorAligned);
   assert.equal((await forward.boundingBox()).y, nextBefore.y);
   assert.equal(await page.evaluate(() => scrollY), scrollBefore);
-  await delay(410);
+  const backSlide = await startSlide(homeDeal.getByRole("button", {name:"Назад"}));
+  assert(backSlide.offset < 0);
+  assert.equal(backSlide.hiddenSnapshots, 2);
+  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /01 \/ 05/);
+  assert.equal(await homeDeal.evaluate(node => {
+    for (const selector of ["[data-next]", "[data-next]", "[data-prev]", "[data-next]", "[data-prev]"]) node.querySelector(selector).click();
+    return node.querySelectorAll(".deal-outgoing").length;
+  }), 2);
+  await homeDeal.locator(".deal-outgoing").first().waitFor({state:"detached"});
+  assert.match(await homeDeal.locator("[data-step-label]").innerText(), /02 \/ 05/);
+  assert.equal((await forward.boundingBox()).y, nextBefore.y);
+  await page.waitForFunction(connectorAligned);
   await screenshot(page, "desktop-editor");
   await page.locator(".handoff").evaluate(node => node.scrollIntoView());
   await page.locator(".transfer[data-entered]").waitFor();
@@ -129,7 +230,14 @@ try {
       await screenshot(page, "desktop-process");
     }
   }
+  const processPath = await page.locator(".route-back").getAttribute("d");
+  await page.locator(".process-list li").nth(1).evaluate(node => node.scrollIntoView({block:"center"}));
+  await page.waitForFunction(() => document.querySelectorAll(".process-list li")[1].hasAttribute("data-current"));
+  assert(Number(await page.locator(".route-point").getAttribute("cy")) < trackY);
+  assert.equal(await page.locator(".route-back").getAttribute("d"), processPath);
   const closingCta = page.locator("[data-closing-cta]");
+  assert.equal(await closingCta.innerText(), auditCta);
+  assert.equal(await closingCta.getAttribute("href"), "/audit/");
   await homeDeal.locator(".editor-bottom button:enabled").last().evaluate(node => node.focus({ preventScroll: true }));
   for (const link of await page.locator("#sales-overview a").all()) {
     await page.keyboard.press("Tab");
@@ -146,11 +254,11 @@ try {
   await closingCta.blur();
   await page.locator(".hands-scene[data-contact]").waitFor({state:"detached"});
   await visible(page.locator(".hands-art.is-drawn canvas"));
-  const finalView = await page.locator(".footer-reveal").boundingBox();
-  assert(finalView.y >= -2 && finalView.y + finalView.height <= 902);
   assert.equal(await page.getByRole("link", {name:"Наверх"}).count(), 0);
   const handsBounds = await page.locator(".hands-art").boundingBox();
   assert(Math.abs(handsBounds.width - 1440) < 1);
+  assert(Math.abs(handsBounds.height - 1440 * 459 / 1920) < 1);
+  assert(handsBounds.y >= 0 && handsBounds.y + handsBounds.height <= 902);
   const handsRest = await canvasSignature(page, ".hands-art canvas");
   await delay(580);
   assert.notEqual(await canvasSignature(page, ".hands-art canvas"), handsRest);
@@ -167,20 +275,6 @@ try {
   const footerMark = page.locator(".footer-mark");
   await footerMark.scrollIntoViewIfNeeded();
   await visible(footerMark.locator(".is-drawn canvas"));
-  await page.mouse.move(5, 5);
-  await delay(1800);
-  const footerRest = await canvasSignature(page, ".footer-mark canvas");
-  const footerLinks = await page.locator(".footer-grid").boundingBox();
-  await page.mouse.move(footerLinks.x + footerLinks.width * .65, footerLinks.y + 17);
-  await delay(175);
-  assert.notEqual(await canvasSignature(page, ".footer-mark canvas"), footerRest);
-  await screenshot(page, "desktop-footer-glow");
-  const lit = await canvasSignature(page, ".footer-mark canvas");
-  await delay(260);
-  assert.notEqual(await canvasSignature(page, ".footer-mark canvas"), lit);
-  await page.waitForFunction(rest => document.querySelector(".footer-mark canvas").toDataURL() === rest, footerRest);
-  await delay(270);
-  assert.equal(await canvasSignature(page, ".footer-mark canvas"), footerRest);
   await page.mouse.move(8, 8);
 
   await page.evaluate(() => scrollTo(0,0));
@@ -191,12 +285,18 @@ try {
     [".brand", "/", "outline"],
     [".desktop-nav a[href='/sales/']", "/sales/", "slide"],
   ];
+  let cover;
   for (const [selector, destination, variant] of navigation) {
     await page.evaluate(() => scrollTo(0,0));
     await page.locator(selector).click();
+    const departing = page.locator('[data-phase="depart"]');
+    await visible(departing);
+    cover = await departing.evaluate(node => getComputedStyle(node).backgroundColor);
     await page.waitForURL(url + destination);
     const overlay = page.locator(`[data-variant="${variant}"][data-phase="arrive"]`);
     await visible(overlay);
+    assert.equal(await overlay.evaluate(node => getComputedStyle(node).backgroundColor), cover);
+    assert(await overlay.evaluate(node => node.getAnimations().some(animation => animation.effect.getTiming().duration > 1500)));
     if (variant === "slide" && destination === "/sales/") {
       await overlay.evaluate(node => {
         for (const animation of node.getAnimations({subtree: true})) {
@@ -213,7 +313,9 @@ try {
       await screenshot(page, "desktop-sales");
     }
     if (destination === "/agency/") {
-      await page.locator(".agency-principle").waitFor();
+      await visible(page.getByRole("heading", {name:"Система продаж для бизнеса"}));
+      await visible(page.locator(".agency-method"));
+      assert.equal(await page.getByText("Открыть учебную сделку", {exact:true}).count(), 0);
       await delay(330);
       await screenshot(page, "desktop-agency");
     }
@@ -241,9 +343,19 @@ try {
   await visible(page.getByRole("heading", {name: "ИИ-отдел продаж", exact:true}));
   assert.deepEqual(await page.locator(".overview-lanes strong").allTextContents(),
     ["Хантер", "Клоузер", "Оператор", "Фермер", "Помощник РОПа"]);
-  await page.locator('.overview-lanes a[href="/sales/#module-operator"]').click();
-  await page.waitForURL(url + "/sales/#module-operator");
-  await visible(page.locator("#module-operator:target"));
+  await page.locator('.overview-lanes a[href="/sales/#composition"]').nth(2).click();
+  await page.waitForURL(url + "/sales/#composition");
+  await visible(page.locator("#composition:target"));
+  await page.locator("[data-page-transition]").waitFor({state:"hidden"});
+  await page.goBack();
+  assert.equal(page.url(), url + "/#sales-overview");
+  await page.goForward();
+  await visible(page.locator("#composition:target"));
+  await page.evaluate(() => scrollTo({top:0, behavior:"instant"}));
+  await page.getByRole("link", {name:"Как работает ИИ"}).click();
+  await page.waitForURL(url + "/sales/#demo");
+  await visible(page.locator("#demo:target"));
+  assert(await page.locator("[data-page-transition]").isHidden());
 
   await stable(page, "/#demo");
   const demo = page.locator("[data-deal]");
@@ -268,7 +380,7 @@ try {
     assert.match(await demo.locator("[data-step-label]").innerText(), new RegExp(`0${step} / 05`));
     assert.equal(await controlsPosition(), controlsStart);
   }
-  await visible(demo.getByText("Индивидуальные условия и счёт на компанию", {exact:true}));
+  await visible(demo.locator("[data-deal-slide]").getByText("Индивидуальные условия и счёт на компанию", {exact:true}));
   await visible(demo.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
   await delay(375);
   await screenshot(page, "deal-complex");
@@ -280,17 +392,40 @@ try {
 
   await stable(page, "/sales/");
   assert.equal(await page.locator("[data-deal]").count(), 0);
-  await page.getByText("Подписка для команды", {exact:true}).click();
-  await visible(page.getByText("Сверить оплату сегодня", {exact:true}));
+  const cases = page.locator(".insight-case summary");
+  const escalation = page.getByText("Передать переписку и задачу проверить другой склад.", {exact:true});
+  await cases.nth(1).press("Enter");
+  await cases.nth(2).press("Space");
+  await cases.nth(2).press("Enter");
+  await cases.nth(2).press("Enter");
+  await visible(escalation);
+  await page.locator(".insight-case .disclosure-body[data-sliding]").first().waitFor({state:"detached"});
   assert.equal(await page.locator(".insight-case[open]").count(), 1);
+  assert.equal(await cases.nth(2).getAttribute("aria-expanded"), "true");
+  await cases.nth(2).blur();
+  await page.locator(".sales-insight").evaluate(node => scrollTo({top:scrollY + node.getBoundingClientRect().top, behavior:"instant"}));
+  await screenshot(page, "desktop-sales-insight");
+
+  const role = page.locator(".role-details").first();
+  const roleSummary = role.locator("summary");
+  await roleSummary.press("Enter");
+  await role.locator("[data-sliding]").waitFor({state:"attached"});
+  await roleSummary.press("Space");
+  assert.equal(await roleSummary.getAttribute("aria-expanded"), "false");
+  await roleSummary.press("Enter");
+  await role.locator("[data-sliding]").waitFor({state:"detached"});
+  assert.equal(await roleSummary.getAttribute("aria-expanded"), "true");
+  await roleSummary.press("Space");
+  await role.locator("[data-sliding]").waitFor({state:"detached"});
+  assert.equal(await role.getAttribute("open"), null);
 
   const price = async (selector, amount) => page.waitForFunction(([selector, amount]) => document.querySelector(selector).textContent.replace(/\s/g, "") === amount, [selector, amount]);
   await price("[data-price-setup]", "120000₽");
   await price("[data-price-monthly]", "30000₽");
-  await price("[data-net]", "30000₽");
-  await price("[data-payback]", "4мес.");
+  await price("[data-net]", "60000₽");
+  await price("[data-payback]", "2мес.");
   await price("[data-missed]", "4вмес.");
-  await price("[data-revenue]", "120000₽");
+  await price("[data-revenue]", "180000₽");
   await price("[data-hours]", "16,67ч/мес.");
   assert.equal(await page.getByRole("slider").count(), 5);
   assert.equal(await page.locator("[data-calc=minutes]").count(), 0);
@@ -301,24 +436,26 @@ try {
   for (const role of ["hunter", "closer", "operator", "farmer", "lead"]) await page.locator(`[data-offer] input[value="${role}"]`).check();
   await price("[data-price-setup]", "350000₽");
   await price("[data-price-monthly]", "115000₽");
-  await price("[data-net]", "-55000₽");
+  await price("[data-net]", "-25000₽");
   const average = page.locator("[data-calc=ticket]");
 
   await visible(page.getByText("При этих вводных внедрение не окупается."));
-  for (let tick = 0; tick < 40; tick++) await average.press("ArrowRight");
+  for (let tick = 0; tick < 25; tick++) await average.press("ArrowRight");
   await price("[data-net]", "25000₽");
   await price("[data-payback]", "14мес.");
   await page.locator(".roi").evaluate(node => node.scrollIntoView());
   await screenshot(page, "desktop-calculator");
   await page.getByRole("button",{name:"Перенести состав в заявку"}).click();
   await page.waitForURL(/\/audit\//);
-  await visible(page.getByRole("heading", {name: "Разобрать мою воронку"}));
+  await visible(page.getByRole("heading", {name: auditHeading}));
   assert.equal(await page.locator("form .permission a").count(), 0);
   assert.equal(await page.locator("footer nav[aria-label='Документы'] a").count(), 1);
   assert.match(await page.locator("form .permission label").innerText(), /на условиях политики конфиденциальности/);
-  assert.equal(await page.getByRole("link", {name:"Написать основателю"}).getAttribute("href"), "https://t.me/nagornykhcorporation");
   for (const role of ["hunter", "closer", "operator", "farmer", "lead"]) assert(await page.locator(`[data-audit] input[value="${role}"]`).isChecked());
-  const telegram = page.getByRole("link", {name:"Написать основателю"});
+  const telegram = page.getByRole("link", {name:"Написать в Telegram ↗"});
+  assert.equal(await telegram.getAttribute("href"), "https://t.me/nagornykhcorporation");
+  assert.equal(await telegram.getAttribute("aria-describedby"), "founder-reply");
+  assert.equal(await page.locator("#founder-reply").innerText(), "Отвечаю лично, обычно в течение 1–2 часов.");
   assert.equal(await telegram.getAttribute("target"), "_blank");
   assert.match(await telegram.getAttribute("rel"), /noopener/);
   const task = "Проверка из Chrome. После отправки КП сделки остаются без следующего шага.";
@@ -361,6 +498,38 @@ try {
       const measured = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }));
       assert(measured.w <= measured.vw, `${path} at ${width}: ${JSON.stringify(measured)}`);
       layout.push(`${width}:${path}`);
+      if (path === "/audit/") {
+        await visible(page.locator(".audit-intro > p"));
+        assert(await page.locator("#audit-title").evaluate(node => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          const rectangles = [...text.getClientRects()].filter(rect => rect.width > 1);
+          return new Set(rectangles.map(rect => Math.round(rect.top))).size <= 3 &&
+            rectangles.every(rect => rect.right <= node.getBoundingClientRect().right + .5);
+        }), `Audit heading at ${width}px`);
+      }
+      if (path === "/") {
+        assert(await page.locator(".hero-actions a").evaluate(node => {
+          const box = node.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+        }), `Hero CTA at ${width}px`);
+        assert(await page.locator("[data-closing-cta]").evaluate(node => [...node.getClientRects()].every(box =>
+          box.left >= 0 && box.right <= innerWidth)), `Footer CTA at ${width}px`);
+        assert(await page.locator("#demo-title").evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects().length === 1 && range.getBoundingClientRect().right <= node.getBoundingClientRect().right;
+        }), `Demo title at ${width}px`);
+        const editor = page.locator("[data-deal][data-ready]");
+        await visible(editor);
+        assert(await editor.evaluate(node => {
+          const bounds = node.getBoundingClientRect();
+          return [...node.querySelectorAll("button")].every(button => {
+            const box = button.getBoundingClientRect();
+            return box.left >= bounds.left && box.right <= bounds.right;
+          });
+        }), `Demo controls at ${width}px`);
+      }
     }
   }
 
@@ -369,13 +538,29 @@ try {
   await stable(mobile);
   const mobileDemo = mobile.locator("[data-deal][data-ready]");
   await mobileDemo.waitFor();
+  await mobile.waitForFunction(connectorAligned);
+  const mobilePath = await connector(mobile).getAttribute("d");
+  await scroll(mobile, 560);
+  await scroll(mobile, 490);
+  assert.equal(await mobile.locator(".header").getAttribute("data-revealed"), null);
+  await scroll(mobile, 432);
+  await mobile.waitForFunction(() => document.querySelector(".header[data-revealed]")?.getBoundingClientRect().top > -2);
+  const sceneTop = await mobile.locator(".demo-section").evaluate(node => scrollY + node.getBoundingClientRect().top);
+  await scroll(mobile, sceneTop + 40);
+  await scroll(mobile, sceneTop - 10);
+  assert.equal(await connector(mobile).getAttribute("d"), mobilePath);
   await mobileDemo.locator("[data-branch=complex]").tap();
   const mobileNext = mobileDemo.getByRole("button", {name:"Дальше"});
-  await mobileNext.scrollIntoViewIfNeeded();
-  const mobileControls = await mobileNext.boundingBox();
+  await mobileNext.evaluate(node => node.scrollIntoView({block:"center", behavior:"instant"}));
+  const mobileControls = () => mobileNext.evaluate(node => ({
+    position: node.getBoundingClientRect().top - node.closest("[data-deal]").getBoundingClientRect().top,
+    scroll: window.scrollY,
+  }));
+  const mobileStart = await mobileControls();
   for (let step = 2; step <= 5; step++) {
     await mobileNext.tap();
-    assert.equal((await mobileNext.boundingBox()).y, mobileControls.y);
+    assert.deepEqual(await mobileControls(), mobileStart);
+    if (step === 2) await checkSignal(mobile);
   }
   await visible(mobile.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
   await delay(410);
@@ -397,8 +582,10 @@ try {
   await mobile.waitForURL(/\/sales\//);
   await mobile.locator("[data-page-transition]").waitFor({state:"hidden"});
   assert.equal(await mobile.locator("[data-deal]").count(), 0);
-  await mobile.getByText("Комплектация офиса", {exact:true}).tap();
-  await visible(mobile.getByText("Согласовать график завтра", {exact:true}));
+  await mobile.getByText("Передать менеджеру", {exact:true}).tap();
+  await visible(mobile.getByText("Передать переписку и задачу проверить другой склад.", {exact:true}));
+  await mobile.locator(".insight-case .disclosure-body[data-sliding]").first().waitFor({state:"detached"});
+  await mobile.locator(".sales-insight").evaluate(node => scrollTo({top:scrollY + node.getBoundingClientRect().top, behavior:"instant"}));
   await screenshot(mobile, "mobile-sales-insight");
   await mobile.locator(".roi").evaluate(node => node.scrollIntoView());
   await screenshot(mobile, "mobile-calculator");
@@ -413,13 +600,22 @@ try {
   observe(reduced);
   await stable(reduced);
   await visible(reduced.locator(".word-frame .word-stage.is-drawn canvas"));
+  assert.equal(await reduced.locator(".hero-atmosphere canvas").count(), 0);
   assert.equal(await reduced.locator(".demo-section").evaluate(node=>node.classList.contains("is-scroll")), false);
   assert.equal(await reduced.locator(".word-frame").getAttribute("tabindex"), null);
   await reduced.getByRole("button",{name:"Результат"}).click();
   await visible(reduced.getByText("Запись подтверждена", {exact:true}));
+  assert.equal(await reduced.locator(".deal-outgoing").count(), 0);
+  assert.equal(await reduced.locator("[data-deal-slide]").first().evaluate(node => getComputedStyle(node).transform), "none");
+  assert(await reduced.locator(".connector-signal").isHidden());
   await reduced.locator(".desktop-nav a[href='/agency/']").click();
   await reduced.waitForURL(url + "/agency/");
   assert(await reduced.locator("[data-page-transition]").isHidden());
+  await stable(reduced, "/sales/#demo");
+  const reducedCase = reduced.locator(".insight-case summary").filter({hasText:"Передать менеджеру"});
+  await reducedCase.press("Enter");
+  assert.equal(await reducedCase.getAttribute("aria-expanded"), "true");
+  assert.equal(await reduced.locator("[data-sliding]").count(), 0);
 
   const broken = await browser.newPage({viewport:{width:390,height:844},reducedMotion:"reduce"});
   observe(broken);
@@ -436,7 +632,7 @@ try {
   await broken.getByRole("button",{name:"Сложная заявка"}).click();
   await broken.getByRole("button",{name:"Результат"}).click();
   await visible(broken.getByText("Менеджер ответит сегодня до 18:00", {exact:true}));
-  assert.equal(await broken.locator(".connector-still i").count(), 3);
+  await broken.waitForFunction(connectorAligned);
   assert(await broken.locator(".hands-fallback").isVisible());
   await broken.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await screenshot(broken, "mobile-finale-no-canvas");
@@ -455,7 +651,7 @@ try {
   await nojs.goto(url);
   await visible(nojs.locator("[data-static-deal]"));
   assert.match(await nojs.locator("[data-static-deal]").innerText(), /Менеджер получает переписку/);
-  await visible(nojs.getByRole("link", {name:"Разобрать мою воронку"}).first());
+  await visible(nojs.getByRole("link", {name:auditCta}).first());
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(consoleErrors, []);
   console.log(`PASS: ${layout.length} проверок ширины, desktop/mobile, три Canvas-сцены, четыре перехода, клавиатура, две сделки, смета, ползунки и ROI, SMTP отказ/повтор, reduced motion, отказ Canvas, задержка шрифта, режим без JS.`);

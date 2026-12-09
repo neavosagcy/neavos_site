@@ -7,6 +7,7 @@ ROOT = Path(__file__).parent
 DIST = ROOT / "dist"
 VENDOR = {
     "gsap.min.js": "gsap/dist/gsap.min.js",
+    "ScrollTrigger.min.js": "gsap/dist/ScrollTrigger.min.js",
     "lenis.mjs": "lenis/dist/lenis.mjs",
     "lenis.css": "lenis/dist/lenis.css",
     "three.min.js": "three/build/three.min.js",

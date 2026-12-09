@@ -1,6 +1,6 @@
 export function initHeroAtmosphere(frame) {
   const layer = frame.querySelector(".hero-atmosphere");
-  const media = matchMedia("(min-width: 760px) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+  const media = matchMedia("(prefers-reduced-motion: no-preference)");
   let visible = false;
   let effect;
   let assets;
@@ -23,21 +23,31 @@ export function initHeroAtmosphere(frame) {
   async function sync() {
     if (!active()) {
       if (effect) {
-        effect.renderer?.dispose();
+        const renderer = effect.renderer;
         effect.destroy();
+        renderer?.dispose();
+        renderer?.forceContextLoss();
         effect = null;
       }
       return;
     }
     if (failed || effect) return;
     try {
-      assets ||= load("three.min.js").then(() => load("vanta.fog.min.js"));
+      if (!assets) {
+        const probe = document.createElement("canvas").getContext("webgl");
+        if (!probe) {
+          failed = true;
+          return;
+        }
+        probe.getExtension("WEBGL_lose_context")?.loseContext();
+        assets = load("three.min.js").then(() => load("vanta.fog.min.js"));
+      }
       await assets;
       if (effect || !active()) return;
       effect = window.VANTA.FOG({
         el: layer, mouseControls: false, touchControls: false,
-        highlightColor: 0x787878, midtoneColor: 0x4d4d4d, lowlightColor: 0x252525, baseColor: 0x1e1e1e,
-        blurFactor: .62, speed: .44, zoom: 1.05, scale: 2,
+        highlightColor: 0x50443a, midtoneColor: 0x3e3530, lowlightColor: 0x282420, baseColor: 0x28231f,
+        blurFactor: .61, speed: .38, zoom: 1.05, scale: 2, scaleMobile: 3,
       });
     } catch {
       failed = true;
